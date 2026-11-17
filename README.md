@@ -9,8 +9,9 @@
 маршруты, фиксировать впечатления по дням и находить их после поездки.
 Проект развивается поэтапно: консольная версия (ПР1–ПР3) дополнена
 веб-интерфейсом на Django (ПР5), веб-страницы переведены на систему
-шаблонов Django (ПР6), а данные для страниц теперь берутся из
-реляционной базы SQLite с помощью SQL-запросов (ПР7).
+шаблонов Django (ПР6), данные перенесены в реляционную базу SQLite
+(ПР7), а затем описаны моделями Django и получаются через Django ORM
+(ПР9).
 
 **Целевая аудитория:** путешественники, любители походов, travel-блогеры.
 
@@ -21,13 +22,24 @@
 - Django Template Language (DTL);
 - HTML5, CSS3, JavaScript;
 - Bootstrap 5.3.3 (локальная копия в `homepage/static/homepage/css/`);
-- SQLite и модуль `sqlite3` (SQL-запросы без Django ORM);
+- SQLite, Django ORM (модели, миграции, QuerySet);
+- модуль `sqlite3` – только для чтения базы ПР7 при переносе данных;
 - JSON — исходные данные и консольная версия;
 - Git, pytest, flake8.
 
 ## 3. Предметная область
 
-Основные сущности (Python-классы в пакете `models/`):
+Основные сущности описаны моделями Django (ПР9):
+
+| Модель | Приложение | Поля | Связи и ограничения |
+|--------|------------|------|---------------------|
+| `Trip` – поездка | `trips` | `title`, `country`, `start_date`, `end_date` | `CheckConstraint`: окончание не раньше начала; свойство `duration_days` |
+| `Traveler` – путешественник | `travelers` | `name`, `email` (unique) | – |
+| `Note` – заметка | `notes` | `trip`, `traveler`, `note_date`, `text`, `is_archived` | `ForeignKey` на `Trip` (`CASCADE`, `related_name="notes"`) и `Traveler` (`PROTECT`, `related_name="notes"`); `UniqueConstraint` по (`trip`, `note_date`) с условием `is_archived=False` |
+
+Обратные связи: `trip.notes.all()`, `traveler.notes.all()`.
+
+Классы консольной версии (пакет `models/`) сохранены:
 
 - **Trip** — поездка: `id`, `title`, `country`, `start_date`,
   `end_date`; свойство `duration_days`, методы `lasts_at_least()`,
@@ -45,11 +57,10 @@
 идентификаторы `trip_id` и `traveler_id`; при загрузке
 `storage.py` восстанавливает ссылки на объекты.
 
-**На текущем этапе:** веб-страницы читают данные из базы SQLite
-(`data/travelnotes.sqlite`) обычными SQL-запросами через `sqlite3`.
-JSON-файлы остаются исходными данными для импорта и источником для
-консольной версии (`main.py`). Django ORM, Django-модели и веб-формы
-пока не используются: они относятся к следующим практическим работам.
+**На текущем этапе:** веб-страницы получают данные из базы Django
+`db.sqlite3` через ORM. База ПР7 `data/travelnotes.sqlite` осталась
+источником для переноса данных, JSON-файлы – источником для консольной
+версии (`main.py`).
 
 ## 4. Структура проекта
 
@@ -72,15 +83,20 @@ travel_notes/
 │   ├── schema.sql           # CREATE TABLE, ключи, индексы
 │   └── queries.sql          # 15 SQL-запросов с комментариями
 │
+├── fixtures/
+│   └── travelnotes.json     # данные проекта для loaddata и тестов (ПР9)
+│
 ├── travelnotes/             # настройки и маршрутизация Django
 │   ├── settings.py
+│   ├── query_utils.py       # поиск, разбор параметров, длительность
 │   └── urls.py
 │
 ├── templates/               # шаблоны уровня проекта
 │   ├── base.html
 │   ├── 404.html
 │   └── includes/
-│       └── navigation.html
+│       ├── navigation.html
+│       └── pagination.html
 │
 ├── homepage/
 │   ├── static/homepage/
@@ -92,6 +108,8 @@ travel_notes/
 │   └── views.py
 │
 ├── trips/
+│   ├── migrations/
+│   ├── models.py            # модель Trip
 │   ├── templates/trips/
 │   │   ├── includes/trip_card.html
 │   │   ├── trip_list.html
@@ -99,7 +117,15 @@ travel_notes/
 │   ├── urls.py
 │   └── views.py
 │
+├── travelers/
+│   ├── migrations/
+│   └── models.py            # модель Traveler
+│
 ├── notes/
+│   ├── management/commands/
+│   │   └── load_pr7_data.py # перенос данных из базы ПР7
+│   ├── migrations/
+│   ├── models.py            # модель Note
 │   ├── templates/notes/
 │   │   ├── includes/note_status.html
 │   │   ├── note_list.html
@@ -124,16 +150,16 @@ travel_notes/
 | URL | Имя маршрута | View | Шаблон |
 |-----|--------------|------|--------|
 | `/` | `homepage:index` | `index()` | `homepage/index.html` |
-| `/trips/` | `trips:list` | `trips()` | `trips/trip_list.html` |
+| `/trips/?q=&country=&min_days=&sort=` | `trips:list` | `trips()` | `trips/trip_list.html` |
 | `/trips/available/` | `trips:available` | `available_trips()` | `trips/available.html` |
 | `/trips/<int:trip_id>/` | `trips:detail` | `trip_detail()` | `trips/trip_detail.html` |
-| `/notes/` | `notes:list` | `notes()` | `notes/note_list.html` |
+| `/notes/?status=&q=&date=&trip=&traveler=&sort=&page=` | `notes:list` | `notes()` | `notes/note_list.html` |
 | `/notes/statistics/` | `notes:statistics` | `statistics()` | `notes/statistics.html` |
 | `/notes/<int:note_id>/` | `notes:detail` | `note_detail()` | `notes/note_detail.html` |
 
-Если поездка или заметка не найдены, шаблон показывает сообщение, а
-ответ имеет статус 404 (`render(..., status=404)`). Для несуществующих
-адресов подключён `handler404` с шаблоном `templates/404.html`.
+Если поездка или заметка не найдены, `get_object_or_404()` возвращает
+ответ 404, который оформляется шаблоном `templates/404.html`
+(`handler404`).
 
 HTML в Python-коде не формируется: функция `page()` из ПР5 удалена,
 все view-функции используют `render(request, "...html", context)`.
@@ -172,7 +198,7 @@ HTML в Python-коде не формируется: функция `page()` и�
 
 Подключаются через `{% load static %}` и `{% static '...' %}`.
 
-## 8. База данных и SQL (ПР7)
+## 8. База данных ПР7 (SQL)
 
 ### Структура базы
 
@@ -229,9 +255,10 @@ sqlite3 data/travelnotes.sqlite
 Длительность поездки считается в SQL:
 `julianday(end_date) - julianday(start_date) + 1`.
 
-### SQL в Django-представлениях
+### SQL в Django-представлениях (до ПР9)
 
-Представления используют `sqlite3` напрямую, без ORM:
+В ПР7 представления использовали `sqlite3` напрямую; в ПР9 эти
+запросы заменены ORM-выражениями (раздел 9):
 
 - соединение берётся из `db.database.get_connection()`;
 - `conn.row_factory = sqlite3.Row` — к полям можно обращаться по имени, а
@@ -252,14 +279,67 @@ sqlite3 data/travelnotes.sqlite
 Если страницы пишут ошибку «no such table», база не создана — выполните
 `python -m db.import_json`.
 
-## 9. Запуск
+## 9. Django ORM (ПР9)
+
+### Стратегия перехода
+
+Модели описаны заново по структуре базы ПР7, таблицы создаются
+миграциями в отдельной базе `db.sqlite3` (в `.gitignore`), данные
+переносятся командой:
+
+```text
+python manage.py migrate
+python manage.py load_pr7_data
+```
+
+Команда читает `data/travelnotes.sqlite` в режиме только для чтения и
+создаёт объекты через `update_or_create()` с исходными `id`, поэтому
+связи заметок с поездками и авторами сохраняются, а повторный запуск не
+создаёт дублей. Всё выполняется в одной транзакции
+(`transaction.atomic()`). Перенесено 3 поездки, 2 путешественника,
+7 заметок.
+
+Те же данные выгружены в фикстуру `fixtures/travelnotes.json`
+(`dumpdata`); её можно загрузить в чистую базу командой
+`python manage.py loaddata travelnotes`, на ней работают тесты.
+
+### ORM-запросы в представлениях
+
+| Вид | Где | Выражение |
+|-----|-----|-----------|
+| Получение набора | список поездок, статистика | `Trip.objects.annotate(...)`, `Note.objects.filter(...).count()` |
+| Получение объекта | карточки | `get_object_or_404(Trip, pk=...)`, `get_object_or_404(Note.objects.select_related(...), pk=...)` |
+| Фильтр по одному условию | список поездок | `filter(country=...)` |
+| Несколько условий | карточка поездки, заметки | `trip.notes.filter(note_date=..., is_archived=False).exists()`; фильтры по поездке, автору, дате |
+| Поле связанной модели | заметки | `filter(text_search(q, "text", "trip__title"))`, `order_by("traveler__name")` |
+| `exclude()` | свободные поездки | `Trip.objects.filter(start_date__lte=d, end_date__gte=d).exclude(pk__in=...)` |
+| Поиск | поездки, заметки | `icontains` по нескольким полям через `Q(...) \| Q(...)` |
+| Сортировка | поездки, заметки | словари `TRIP_SORTING`, `NOTE_SORTING` – в `order_by()` попадают только разрешённые поля |
+| Связи | карточка поездки, заметки | `trip.notes.select_related("traveler")`, `select_related("trip", "traveler")` |
+| `values()` + `F()` | список заметок | `annotate(trip_title=F("trip__title"), traveler_name=F("traveler__name")).values(...)` |
+| `aggregate()` | статистика | `Count`, `Min`, `Max`, `Avg` длительности поездок |
+| `annotate()` + группировка | статистика | заметки по поездкам и авторам (`Count(..., filter=Q(...))`, поездки без заметок не теряются), поездки по странам (`values("country").annotate(Count, Sum)`), «больше одной заметки» (`filter(notes_count__gt=1)`) |
+| Срез | статистика | три последние заметки `[:3]` |
+| Пагинация | список заметок | `Paginator(..., 5)`, `get_page()`; ссылки строятся тегом `{% querystring page=... %}` и сохраняют фильтры |
+
+Длительность поездки считается выражением
+`ExpressionWrapper(F("end_date") - F("start_date"), DurationField())`.
+Поиск по кириллице: в SQLite `LIKE` не различает регистр только для
+латиницы, поэтому `text_search()` проверяет варианты строки «как
+введено», строчными и с заглавной буквы.
+
+Некорректные параметры (`min_days=abc`, неизвестный `sort` или
+`status`, неверная дата, `page=x`) не приводят к ошибке: подставляются
+значения по умолчанию или выводится сообщение.
+
+## 10. Запуск
 
 ```text
 python -m venv venv
 venv\Scripts\activate          # Windows; Linux/macOS: source venv/bin/activate
 pip install -r requirements.txt
 python manage.py migrate
-python -m db.import_json       # создать базу SQLite (если её ещё нет)
+python manage.py load_pr7_data # перенести данные из базы ПР7
 python manage.py runserver
 ```
 
@@ -271,26 +351,26 @@ python manage.py runserver
 python main.py
 ```
 
-## 10. Проверка
+## 11. Проверка
 
 ```text
 python manage.py check
-pytest -v                          # модель, хранилище, БД и SQL-запросы
-python manage.py test              # веб-страницы, шаблоны, SQL-страницы
+python manage.py showmigrations
+pytest -v                          # консольная модель, хранилище, база ПР7
+python manage.py test              # модели Django, ORM, страницы
 flake8 . --extend-exclude=venv
 python manage.py findstatic homepage/img/logo.png
 ```
 
-## 11. Git
+## 12. Git
 
-Коммиты практических работ начинаются с метки `PR1:` … `PR7:`.
-Метки `pr1`, `pr2`, `pr3`, `pr5`, `pr6`, `pr7` указывают на состояние проекта
+Коммиты практических работ начинаются с метки `PR1:` … `PR9:`.
+Метки `pr1`, `pr2`, `pr3`, `pr5`, `pr6`, `pr7`, `pr9` указывают на состояние проекта
 после соответствующей работы.
 
-## 12. План развития
+## 13. План развития
 
-- перенос `Trip`, `Traveler`, `Note` в Django ORM и Django-модели
-  вместо прямых SQL-запросов;
+- административная панель Django;
 - формы создания и редактирования заметок;
 - регистрация и авторизация пользователей;
 - использование отложенной логики ПР3 (создание и архивирование заметок,
