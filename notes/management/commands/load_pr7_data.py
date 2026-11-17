@@ -60,7 +60,11 @@ class Command(BaseCommand):
                         "traveler_id": row["traveler_id"],
                         "note_date": row["note_date"],
                         "text": row["text"],
-                        "is_archived": bool(row["is_archived"]),
+                        "status": (
+                            Note.Status.ARCHIVED
+                            if row["is_archived"]
+                            else Note.Status.ACTIVE
+                        ),
                     },
                 )
 

@@ -4,9 +4,11 @@
   "pk": 1,
   "fields": {
     "title": "Байкал: неделя на берегу",
+    "slug": "baikal-nedelya-na-beregu",
     "country": "Россия",
     "start_date": "2026-07-10",
-    "end_date": "2026-07-17"
+    "end_date": "2026-07-17",
+    "duration_days": 8
   }
 },
 {
@@ -14,9 +16,11 @@
   "pk": 2,
   "fields": {
     "title": "Стамбул за выходные",
+    "slug": "stambul-za-vyhodnye",
     "country": "Турция",
     "start_date": "2026-09-04",
-    "end_date": "2026-09-06"
+    "end_date": "2026-09-06",
+    "duration_days": 3
   }
 },
 {
@@ -24,9 +28,11 @@
   "pk": 3,
   "fields": {
     "title": "Золотое кольцо",
+    "slug": "zolotoe-koltso",
     "country": "Россия",
     "start_date": "2026-05-01",
-    "end_date": "2026-05-09"
+    "end_date": "2026-05-09",
+    "duration_days": 9
   }
 },
 {
@@ -53,7 +59,7 @@
     "traveler": 1,
     "note_date": "2026-07-12",
     "text": "Дошли до мыса Бурхан, вечером смотрели закат.",
-    "is_archived": false
+    "status": "active"
   }
 },
 {
@@ -64,7 +70,7 @@
     "traveler": 2,
     "note_date": "2026-09-05",
     "text": "Босфор на рассвете и лучший чай за всю поездку.",
-    "is_archived": false
+    "status": "active"
   }
 },
 {
@@ -75,7 +81,7 @@
     "traveler": 2,
     "note_date": "2026-07-13",
     "text": "Ледяная вода в Байкале, купались пять секунд.",
-    "is_archived": false
+    "status": "active"
   }
 },
 {
@@ -86,7 +92,7 @@
     "traveler": 1,
     "note_date": "2026-07-14",
     "text": "Дорога до Ольхона и паром через пролив.",
-    "is_archived": false
+    "status": "active"
   }
 },
 {
@@ -97,7 +103,7 @@
     "traveler": 1,
     "note_date": "2026-05-02",
     "text": "Сергиев Посад: лавра и обед в трапезной.",
-    "is_archived": false
+    "status": "active"
   }
 },
 {
@@ -108,7 +114,7 @@
     "traveler": 2,
     "note_date": "2026-05-03",
     "text": "Переславль-Залесский, Плещеево озеро.",
-    "is_archived": false
+    "status": "active"
   }
 },
 {
@@ -119,7 +125,7 @@
     "traveler": 1,
     "note_date": "2026-05-03",
     "text": "Черновик, заменён заметкой №6.",
-    "is_archived": true
+    "status": "archived"
   }
 }
 ]
