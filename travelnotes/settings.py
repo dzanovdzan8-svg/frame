@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'homepage',
     'trips',
+    'travelers',
     'notes',
 ]
 
@@ -127,3 +128,9 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Каталог с JSON-данными проекта (хранилище из ПР3)
 DATA_DIR = BASE_DIR / "data"
+
+# База ПР7 - источник данных для переноса в модели Django
+LEGACY_DB_PATH = DATA_DIR / "travelnotes.sqlite"
+
+# Фикстуры с данными проекта (python manage.py loaddata travelnotes)
+FIXTURE_DIRS = [BASE_DIR / "fixtures"]

@@ -3,3 +3,4 @@ max-line-length = 79
 extend-exclude = venv,.venv,migrations
 per-file-ignores =
     travelnotes/settings.py:E501
+    */migrations/*:E501
