@@ -17,14 +17,14 @@
                 <p class="card-text">
                     <strong>Поездка:</strong>
                     <a href="{% url 'trips:detail' note.trip_id %}">
-                        {{ note.trip_title }}
+                        {{ note.trip.title }}
                     </a>
                 </p>
                 <p class="card-text">
-                    <strong>Дата:</strong> {{ note.note_date }}
+                    <strong>Дата:</strong> {{ note.note_date|date:"d.m.Y" }}
                 </p>
                 <p class="card-text">
-                    <strong>Автор:</strong> {{ note.traveler_name }}
+                    <strong>Автор:</strong> {{ note.traveler.name }}
                 </p>
                 <p class="card-text">
                     {{ note.text|default:"Текст не указан"|linebreaksbr }}

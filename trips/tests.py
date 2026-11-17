@@ -1,13 +1,39 @@
-import sqlite3
+from datetime import date
 
+from django.db import IntegrityError
 from django.test import TestCase
 
-from db.testing import use_test_database
+from notes.models import Note
+
+from .models import Trip
+
+
+class TripModelTests(TestCase):
+    fixtures = ["travelnotes"]
+
+    def test_duration_and_str(self):
+        trip = Trip.objects.get(pk=1)
+        self.assertEqual(str(trip), "Байкал: неделя на берегу")
+        self.assertEqual(trip.duration_days, 8)
+        self.assertTrue(trip.includes_day(date(2026, 7, 12)))
+        self.assertFalse(trip.includes_day(date(2026, 7, 20)))
+
+    def test_reverse_relation_notes(self):
+        trip = Trip.objects.get(pk=1)
+        self.assertEqual(trip.notes.count(), 3)
+
+    def test_end_date_before_start_is_rejected(self):
+        with self.assertRaises(IntegrityError):
+            Trip.objects.create(
+                title="X",
+                country="Y",
+                start_date=date(2026, 7, 10),
+                end_date=date(2026, 7, 1),
+            )
 
 
 class TripPagesTests(TestCase):
-    def setUp(self):
-        self.db_path = use_test_database(self)
+    fixtures = ["travelnotes"]
 
     def test_trip_list_uses_templates_and_data(self):
         response = self.client.get("/trips/")
@@ -17,11 +43,8 @@ class TripPagesTests(TestCase):
         self.assertContains(response, "Всего поездок: 3")
         self.assertContains(response, 'href="/trips/1/"')
 
-    def test_trip_list_reads_database_not_json(self):
-        conn = sqlite3.connect(self.db_path)
-        conn.execute("UPDATE trips SET title = 'Новое имя' WHERE id = 1")
-        conn.commit()
-        conn.close()
+    def test_trip_list_reads_database(self):
+        Trip.objects.filter(pk=1).update(title="Новое имя")
         response = self.client.get("/trips/")
         self.assertContains(response, "Новое имя")
         self.assertNotContains(response, "Байкал")
@@ -36,13 +59,31 @@ class TripPagesTests(TestCase):
         self.assertContains(response, "Всего поездок: 1")
         self.assertContains(response, "Золотое кольцо")
 
+    def test_search_is_case_insensitive_for_cyrillic(self):
+        response = self.client.get("/trips/", {"q": "байкал"})
+        self.assertContains(response, "Всего поездок: 1")
+        response = self.client.get("/trips/", {"q": "турция"})
+        self.assertContains(response, "Стамбул")
+
+    def test_sorting(self):
+        response = self.client.get("/trips/", {"sort": "-duration"})
+        trips = list(response.context["trips"])
+        self.assertEqual(trips[0].title, "Золотое кольцо")
+        response = self.client.get("/trips/", {"sort": "title"})
+        self.assertEqual(
+            response.context["trips"][0].title, "Байкал: неделя на берегу"
+        )
+
+    def test_unknown_sort_and_wrong_min_days_are_ignored(self):
+        response = self.client.get(
+            "/trips/", {"sort": "id; DROP", "min_days": "abc"}
+        )
+        self.assertContains(response, "Всего поездок: 3")
+        self.assertEqual(response.context["sort"], "start")
+
     def test_filter_without_results(self):
         response = self.client.get("/trips/", {"country": "Нигерия"})
         self.assertContains(response, "Поездки не найдены.")
-
-    def test_wrong_min_days_is_ignored(self):
-        response = self.client.get("/trips/", {"min_days": "abc"})
-        self.assertContains(response, "Всего поездок: 3")
 
     def test_trip_detail_with_notes(self):
         response = self.client.get("/trips/1/")
@@ -53,9 +94,7 @@ class TripPagesTests(TestCase):
 
     def test_missing_trip_returns_404(self):
         response = self.client.get("/trips/9999/")
-        self.assertContains(
-            response, "Поездка не найдена", status_code=404
-        )
+        self.assertEqual(response.status_code, 404)
 
     def test_available_page_without_date(self):
         response = self.client.get("/trips/available/")
@@ -76,31 +115,24 @@ class TripPagesTests(TestCase):
         self.assertContains(response, "нет поездок")
 
     def test_archived_note_frees_the_day(self):
-        conn = sqlite3.connect(self.db_path)
-        conn.execute("UPDATE notes SET is_archived = 1 WHERE id = 1")
-        conn.commit()
-        conn.close()
+        Note.objects.get(pk=1).archive()
         response = self.client.get(
             "/trips/available/", {"date": "2026-07-12"}
         )
         self.assertContains(response, "Байкал")
 
-    def test_invalid_date_and_sql_injection_are_safe(self):
+    def test_invalid_date_is_safe(self):
         for value in ("не дата", "2026-07-12' OR '1'='1"):
             response = self.client.get(
                 "/trips/available/", {"date": value}
             )
             self.assertEqual(response.status_code, 200)
             self.assertContains(response, "Неверный формат даты.")
-        conn = sqlite3.connect(self.db_path)
-        count = conn.execute("SELECT COUNT(*) FROM trips").fetchone()[0]
-        conn.close()
-        self.assertEqual(count, 3)
+        self.assertEqual(Trip.objects.count(), 3)
 
 
 class EmptyTripsTests(TestCase):
     def test_empty_database_does_not_break_pages(self):
-        use_test_database(self, with_data=False)
         response = self.client.get("/trips/")
         self.assertContains(response, "Поездки не найдены.")
         response = self.client.get("/trips/1/")

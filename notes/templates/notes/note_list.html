@@ -10,7 +10,7 @@
     <p>
         {% for key, item in statuses.items %}
             <a
-                href="{% url 'notes:list' %}?status={{ key }}"
+                href="{% querystring status=key page=None %}"
                 class="btn btn-sm {% if key == status %}btn-primary{% else %}btn-outline-primary{% endif %}"
             >
                 {{ item.0 }}
@@ -18,14 +18,68 @@
         {% endfor %}
     </p>
 
-    <p>Всего заметок: {{ notes|length }}</p>
+    <form method="get" class="row g-2 align-items-end mb-3">
+        <input type="hidden" name="status" value="{{ status }}">
+        <div class="col-auto">
+            <label for="q" class="form-label">Поиск</label>
+            <input type="search" name="q" id="q" value="{{ query }}"
+                   placeholder="текст или поездка" class="form-control">
+        </div>
+        <div class="col-auto">
+            <label for="date" class="form-label">Дата</label>
+            <input type="date" name="date" id="date" value="{{ raw_date }}"
+                   class="form-control">
+        </div>
+        <div class="col-auto">
+            <label for="trip" class="form-label">Поездка</label>
+            <select name="trip" id="trip" class="form-select">
+                <option value="">Все</option>
+                {% for trip in trips %}
+                    <option value="{{ trip.id }}" {% if trip.id == trip_id %}selected{% endif %}>
+                        {{ trip.title }}
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-auto">
+            <label for="traveler" class="form-label">Автор</label>
+            <select name="traveler" id="traveler" class="form-select">
+                <option value="">Все</option>
+                {% for traveler in travelers %}
+                    <option value="{{ traveler.id }}" {% if traveler.id == traveler_id %}selected{% endif %}>
+                        {{ traveler.name }}
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-auto">
+            <label for="sort" class="form-label">Сортировка</label>
+            <select name="sort" id="sort" class="form-select">
+                {% for key, item in sort_options.items %}
+                    <option value="{{ key }}" {% if key == sort %}selected{% endif %}>
+                        {{ item.0 }}
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-auto">
+            <button type="submit" class="btn btn-primary">Показать</button>
+            <a href="{% url 'notes:list' %}" class="btn btn-outline-secondary">Сбросить</a>
+        </div>
+    </form>
+
+    {% for error in errors %}
+        <p class="text-danger">{{ error }}</p>
+    {% endfor %}
+
+    <p>Всего заметок: {{ total }}</p>
 
     <ul class="list-group">
         {% for note in notes %}
             <li class="list-group-item d-flex justify-content-between">
                 <span>
                     <a href="{% url 'notes:detail' note.id %}">Заметка №{{ note.id }}</a>
-                    – {{ note.trip_title }}, {{ note.note_date }},
+                    – {{ note.trip_title }}, {{ note.note_date|date:"d.m.Y" }},
                     {{ note.traveler_name }}
                     <br>
                     <small class="text-muted">
@@ -38,4 +92,6 @@
             <li class="list-group-item">Заметки не найдены.</li>
         {% endfor %}
     </ul>
+
+    {% include "includes/pagination.html" %}
 {% endblock %}

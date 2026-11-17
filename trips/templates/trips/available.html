@@ -14,7 +14,7 @@
                 type="date"
                 id="date"
                 name="date"
-                value="{{ note_date }}"
+                value="{{ raw_date }}"
                 class="form-control"
             >
         </div>
@@ -26,7 +26,7 @@
     {% if error %}
         <p class="text-danger">{{ error }}</p>
     {% elif note_date %}
-        <h2 class="h4">Дата: {{ note_date }}</h2>
+        <h2 class="h4">Дата: {{ note_date|date:"d.m.Y" }}</h2>
         {% for trip in trips %}
             <article class="card trip-card mb-3">
                 <div class="card-body">

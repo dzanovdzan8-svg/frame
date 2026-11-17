@@ -9,15 +9,26 @@
 
     <form method="get" class="row g-2 align-items-end mb-3">
         <div class="col-auto">
+            <label for="q" class="form-label">Поиск</label>
+            <input
+                type="search"
+                name="q"
+                id="q"
+                value="{{ query }}"
+                placeholder="название или страна"
+                class="form-control"
+            >
+        </div>
+        <div class="col-auto">
             <label for="country" class="form-label">Страна</label>
             <select name="country" id="country" class="form-select">
                 <option value="">Все страны</option>
-                {% for item in countries %}
+                {% for country in countries %}
                     <option
-                        value="{{ item.country }}"
-                        {% if item.country == selected_country %}selected{% endif %}
+                        value="{{ country }}"
+                        {% if country == selected_country %}selected{% endif %}
                     >
-                        {{ item.country }}
+                        {{ country }}
                     </option>
                 {% endfor %}
             </select>
@@ -36,7 +47,18 @@
             >
         </div>
         <div class="col-auto">
+            <label for="sort" class="form-label">Сортировка</label>
+            <select name="sort" id="sort" class="form-select">
+                {% for key, item in sort_options.items %}
+                    <option value="{{ key }}" {% if key == sort %}selected{% endif %}>
+                        {{ item.0 }}
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-auto">
             <button type="submit" class="btn btn-primary">Показать</button>
+            <a href="{% url 'trips:list' %}" class="btn btn-outline-secondary">Сбросить</a>
         </div>
     </form>
 

@@ -6,10 +6,13 @@
 
         <p class="card-text">
             {{ trip.country }},
-            {{ trip.start_date }} – {{ trip.end_date }}
+            {{ trip.start_date|date:"d.m.Y" }} – {{ trip.end_date|date:"d.m.Y" }}
         </p>
         <p class="card-text">
             Длительность: {{ trip.duration_days }} дн.
+            {% if trip.notes_count is not None %}
+                · активных заметок: {{ trip.notes_count }}
+            {% endif %}
         </p>
 
         <a

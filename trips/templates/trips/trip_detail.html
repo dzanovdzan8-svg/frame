@@ -22,7 +22,7 @@
                 </p>
                 <p class="card-text">
                     <strong>Период:</strong>
-                    {{ trip.start_date }} – {{ trip.end_date }}
+                    {{ trip.start_date|date:"d.m.Y" }} – {{ trip.end_date|date:"d.m.Y" }}
                     ({{ trip.duration_days }} дн.)
                 </p>
                 <p class="card-text">
@@ -43,8 +43,8 @@
             {% for note in trip_notes %}
                 <li class="list-group-item d-flex justify-content-between">
                     <a href="{% url 'notes:detail' note.id %}">
-                        {{ note.note_date }}
-                        ({{ note.traveler_name }}):
+                        {{ note.note_date|date:"d.m.Y" }}
+                        ({{ note.traveler.name }}):
                         {{ note.text|truncatechars:50 }}
                     </a>
                     {% include "notes/includes/note_status.html" %}

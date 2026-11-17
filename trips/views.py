@@ -1,151 +1,116 @@
-import sqlite3
-from contextlib import closing
-from datetime import date
+from datetime import date, timedelta
 
-from django.shortcuts import render
+from django.db.models import Count, Q
+from django.shortcuts import get_object_or_404, render
 
-from db.database import get_connection
+from notes.models import Note
+from travelnotes.query_utils import (
+    TRIP_DURATION,
+    parse_date,
+    parse_positive_int,
+    text_search,
+)
+
+from .models import Trip
+
+# Допустимые значения параметра sort -> поля для order_by()
+TRIP_SORTING = {
+    "start": ("Сначала ранние", ["start_date", "id"]),
+    "-start": ("Сначала поздние", ["-start_date", "-id"]),
+    "title": ("По названию", ["title"]),
+    "-duration": ("Сначала длинные", ["-duration", "title"]),
+    "-notes": ("По числу заметок", ["-notes_count", "title"]),
+}
 
 
 def trips(request):
-    country = request.GET.get("country", "")
-    try:
-        min_days = int(request.GET.get("min_days", 1))
-    except ValueError:
-        min_days = 1
+    country = request.GET.get("country", "").strip()
+    query = request.GET.get("q", "").strip()
+    min_days = parse_positive_int(request.GET.get("min_days"), 1)
+    sort = request.GET.get("sort", "start")
+    if sort not in TRIP_SORTING:
+        sort = "start"
 
-    with closing(get_connection()) as conn:
-        conn.row_factory = sqlite3.Row
-        trips_data = conn.execute(
-            """
-            SELECT * FROM (
-                SELECT
-                    id,
-                    title,
-                    country,
-                    start_date,
-                    end_date,
-                    CAST(julianday(end_date) - julianday(start_date)
-                         AS INTEGER) + 1 AS duration_days
-                FROM trips
-            )
-            WHERE (? = '' OR country = ?)
-              AND duration_days >= ?
-            ORDER BY start_date;
-            """,
-            [country, country, min_days],
-        ).fetchall()
-        countries = conn.execute(
-            "SELECT DISTINCT country FROM trips ORDER BY country;"
-        ).fetchall()
+    trips_qs = Trip.objects.annotate(
+        duration=TRIP_DURATION,
+        notes_count=Count("notes", filter=Q(notes__is_archived=False)),
+    )
+    if country:
+        trips_qs = trips_qs.filter(country=country)
+    if min_days > 1:
+        trips_qs = trips_qs.filter(
+            duration__gte=timedelta(days=min_days - 1)
+        )
+    if query:
+        trips_qs = trips_qs.filter(text_search(query, "title", "country"))
+    trips_qs = trips_qs.order_by(*TRIP_SORTING[sort][1])
+
+    countries = (
+        Trip.objects.order_by("country")
+        .values_list("country", flat=True)
+        .distinct()
+    )
 
     return render(
         request,
         "trips/trip_list.html",
         {
-            "trips": trips_data,
+            "trips": trips_qs,
             "countries": countries,
             "selected_country": country,
             "min_days": min_days,
+            "query": query,
+            "sort": sort,
+            "sort_options": TRIP_SORTING,
         },
     )
 
 
 def trip_detail(request, trip_id):
-    with closing(get_connection()) as conn:
-        conn.row_factory = sqlite3.Row
-        trip = conn.execute(
-            """
-            SELECT
-                id,
-                title,
-                country,
-                start_date,
-                end_date,
-                CAST(julianday(end_date) - julianday(start_date)
-                     AS INTEGER) + 1 AS duration_days
-            FROM trips
-            WHERE id = ?;
-            """,
-            [trip_id],
-        ).fetchone()
-
-        context = {"trip": trip}
-
-        if trip is not None:
-            context["trip_notes"] = conn.execute(
-                """
-                SELECT
-                    notes.id,
-                    notes.note_date,
-                    notes.text,
-                    notes.is_archived,
-                    travelers.name AS traveler_name
-                FROM notes
-                JOIN travelers
-                    ON notes.traveler_id = travelers.id
-                WHERE notes.trip_id = ?
-                ORDER BY notes.note_date;
-                """,
-                [trip_id],
-            ).fetchall()
-            today_notes = conn.execute(
-                """
-                SELECT COUNT(*) AS notes_count
-                FROM notes
-                WHERE trip_id = ?
-                  AND note_date = ?
-                  AND is_archived = 0;
-                """,
-                [trip_id, date.today().isoformat()],
-            ).fetchone()
-            context["today_free"] = today_notes["notes_count"] == 0
-
+    trip = get_object_or_404(Trip, pk=trip_id)
+    trip_notes = trip.notes.select_related("traveler").order_by(
+        "note_date", "id"
+    )
+    today_free = not trip.notes.filter(
+        note_date=date.today(), is_archived=False
+    ).exists()
     return render(
         request,
         "trips/trip_detail.html",
-        context,
-        status=404 if trip is None else 200,
+        {
+            "trip": trip,
+            "trip_notes": trip_notes,
+            "today_free": today_free,
+        },
     )
 
 
 def available_trips(request):
-    note_date = request.GET.get("date", "")
-    trips_data = []
+    raw_date = request.GET.get("date", "")
+    note_date = parse_date(raw_date)
+    trips_qs = Trip.objects.none()
     error = ""
 
-    if note_date:
-        try:
-            date.fromisoformat(note_date)
-        except ValueError:
-            error = "Неверный формат даты."
-        else:
-            with closing(get_connection()) as conn:
-                conn.row_factory = sqlite3.Row
-                trips_data = conn.execute(
-                    """
-                    SELECT
-                        trips.id,
-                        trips.title,
-                        trips.country
-                    FROM trips
-                    WHERE ? BETWEEN trips.start_date AND trips.end_date
-                      AND trips.id NOT IN (
-                          SELECT notes.trip_id
-                          FROM notes
-                          WHERE notes.note_date = ?
-                            AND notes.is_archived = 0
-                      )
-                    ORDER BY trips.title;
-                    """,
-                    [note_date, note_date],
-                ).fetchall()
+    if raw_date and note_date is None:
+        error = "Неверный формат даты."
+    elif note_date:
+        busy_trip_ids = Note.objects.filter(
+            note_date=note_date, is_archived=False
+        ).values("trip_id")
+        trips_qs = (
+            Trip.objects.filter(
+                start_date__lte=note_date, end_date__gte=note_date
+            )
+            .exclude(pk__in=busy_trip_ids)
+            .order_by("title")
+        )
 
     return render(
         request,
         "trips/available.html",
         {
-            "trips": trips_data,
+            "trips": trips_qs,
+            "raw_date": raw_date,
             "note_date": note_date,
             "error": error,
         },

@@ -1,14 +1,33 @@
-import sqlite3
-from contextlib import closing
+from django.core.paginator import Paginator
+from django.db.models import Avg, Count, F, Max, Min, Q, Sum
+from django.shortcuts import get_object_or_404, render
 
-from django.shortcuts import render
+from travelers.models import Traveler
+from travelnotes.query_utils import (
+    TRIP_DURATION,
+    parse_date,
+    parse_positive_int,
+    text_search,
+)
+from trips.models import Trip
 
-from db.database import get_connection
+from .models import Note
 
+NOTES_PER_PAGE = 5
+
+# Фильтр по статусу: ключ параметра -> (подпись, условие)
 STATUSES = {
-    "active": ("Активные", 0),
-    "archived": ("Архивные", 1),
-    "all": ("Все", 0),
+    "active": ("Активные", Q(is_archived=False)),
+    "archived": ("Архивные", Q(is_archived=True)),
+    "all": ("Все", Q()),
+}
+
+# Допустимые значения параметра sort -> поля для order_by()
+NOTE_SORTING = {
+    "date": ("Дата ↑", ["note_date", "id"]),
+    "-date": ("Дата ↓", ["-note_date", "-id"]),
+    "trip": ("Поездка", ["trip__title", "note_date"]),
+    "author": ("Автор", ["traveler__name", "note_date"]),
 }
 
 
@@ -16,167 +35,121 @@ def notes(request):
     status = request.GET.get("status", "active")
     if status not in STATUSES:
         status = "active"
+    sort = request.GET.get("sort", "date")
+    if sort not in NOTE_SORTING:
+        sort = "date"
+    query = request.GET.get("q", "").strip()
+    trip_id = parse_positive_int(request.GET.get("trip"))
+    traveler_id = parse_positive_int(request.GET.get("traveler"))
+    raw_date = request.GET.get("date", "")
+    note_date = parse_date(raw_date)
+    errors = []
+    if raw_date and note_date is None:
+        errors.append("Неверный формат даты, фильтр по дате не применён.")
 
-    with closing(get_connection()) as conn:
-        conn.row_factory = sqlite3.Row
-        notes_data = conn.execute(
-            """
-            SELECT
-                notes.id,
-                notes.note_date,
-                notes.text,
-                notes.is_archived,
-                trips.title AS trip_title,
-                travelers.name AS traveler_name
-            FROM notes
-            JOIN trips
-                ON notes.trip_id = trips.id
-            JOIN travelers
-                ON notes.traveler_id = travelers.id
-            WHERE (? = 'all' OR notes.is_archived = ?)
-            ORDER BY notes.note_date, notes.id;
-            """,
-            [status, STATUSES[status][1]],
-        ).fetchall()
+    notes_qs = Note.objects.filter(STATUSES[status][1])
+    if trip_id:
+        notes_qs = notes_qs.filter(trip_id=trip_id)
+    if traveler_id:
+        notes_qs = notes_qs.filter(traveler_id=traveler_id)
+    if note_date:
+        notes_qs = notes_qs.filter(note_date=note_date)
+    if query:
+        notes_qs = notes_qs.filter(
+            text_search(query, "text", "trip__title")
+        )
+    notes_qs = (
+        notes_qs.order_by(*NOTE_SORTING[sort][1])
+        .annotate(
+            trip_title=F("trip__title"),
+            traveler_name=F("traveler__name"),
+        )
+        .values(
+            "id",
+            "note_date",
+            "text",
+            "is_archived",
+            "trip_title",
+            "traveler_name",
+        )
+    )
+
+    paginator = Paginator(notes_qs, NOTES_PER_PAGE)
+    page_obj = paginator.get_page(request.GET.get("page"))
 
     return render(
         request,
         "notes/note_list.html",
         {
-            "notes": notes_data,
+            "page_obj": page_obj,
+            "notes": page_obj.object_list,
+            "total": paginator.count,
             "status": status,
             "statuses": STATUSES,
+            "sort": sort,
+            "sort_options": NOTE_SORTING,
+            "query": query,
+            "raw_date": raw_date,
+            "trip_id": trip_id,
+            "traveler_id": traveler_id,
+            "trips": Trip.objects.only("id", "title").order_by("title"),
+            "travelers": Traveler.objects.only("id", "name"),
+            "errors": errors,
         },
     )
 
 
 def note_detail(request, note_id):
-    with closing(get_connection()) as conn:
-        conn.row_factory = sqlite3.Row
-        note = conn.execute(
-            """
-            SELECT
-                notes.id,
-                notes.note_date,
-                notes.text,
-                notes.is_archived,
-                trips.id AS trip_id,
-                trips.title AS trip_title,
-                travelers.name AS traveler_name
-            FROM notes
-            JOIN trips
-                ON notes.trip_id = trips.id
-            JOIN travelers
-                ON notes.traveler_id = travelers.id
-            WHERE notes.id = ?;
-            """,
-            [note_id],
-        ).fetchone()
-
-    return render(
-        request,
-        "notes/note_detail.html",
-        {"note": note},
-        status=404 if note is None else 200,
+    note = get_object_or_404(
+        Note.objects.select_related("trip", "traveler"), pk=note_id
     )
+    return render(request, "notes/note_detail.html", {"note": note})
 
 
 def statistics(request):
-    with closing(get_connection()) as conn:
-        conn.row_factory = sqlite3.Row
-        summary = conn.execute(
-            """
-            SELECT
-                COUNT(*) AS trips_count,
-                CAST(MIN(julianday(end_date) - julianday(start_date))
-                     AS INTEGER) + 1 AS min_days,
-                CAST(MAX(julianday(end_date) - julianday(start_date))
-                     AS INTEGER) + 1 AS max_days,
-                ROUND(AVG(julianday(end_date) - julianday(start_date) + 1),
-                      1) AS avg_days
-            FROM trips;
-            """
-        ).fetchone()
-        notes_count = conn.execute(
-            """
-            SELECT COUNT(*) AS notes_count
-            FROM notes
-            WHERE is_archived = 0;
-            """
-        ).fetchone()
-        trip_stats = conn.execute(
-            """
-            SELECT
-                trips.title AS trip_title,
-                COUNT(notes.id) AS notes_count
-            FROM trips
-            LEFT JOIN notes
-                ON trips.id = notes.trip_id
-                AND notes.is_archived = 0
-            GROUP BY trips.id, trips.title
-            ORDER BY notes_count DESC, trips.title;
-            """
-        ).fetchall()
-        traveler_stats = conn.execute(
-            """
-            SELECT
-                travelers.name AS traveler_name,
-                COUNT(notes.id) AS notes_count
-            FROM travelers
-            LEFT JOIN notes
-                ON travelers.id = notes.traveler_id
-                AND notes.is_archived = 0
-            GROUP BY travelers.id, travelers.name
-            ORDER BY notes_count DESC, travelers.name;
-            """
-        ).fetchall()
-        country_stats = conn.execute(
-            """
-            SELECT
-                country,
-                COUNT(*) AS trips_count,
-                SUM(CAST(julianday(end_date) - julianday(start_date)
-                         AS INTEGER) + 1) AS total_days
-            FROM trips
-            GROUP BY country
-            ORDER BY trips_count DESC, country;
-            """
-        ).fetchall()
-        busy_trips = conn.execute(
-            """
-            SELECT
-                trips.title AS trip_title,
-                COUNT(notes.id) AS notes_count
-            FROM trips
-            JOIN notes
-                ON trips.id = notes.trip_id
-            WHERE notes.is_archived = 0
-            GROUP BY trips.id, trips.title
-            HAVING COUNT(notes.id) > 1
-            ORDER BY notes_count DESC;
-            """
-        ).fetchall()
-        latest_notes = conn.execute(
-            """
-            SELECT
-                notes.id,
-                notes.note_date,
-                trips.title AS trip_title
-            FROM notes
-            JOIN trips
-                ON notes.trip_id = trips.id
-            WHERE notes.is_archived = 0
-            ORDER BY notes.note_date DESC
-            LIMIT 3;
-            """
-        ).fetchall()
+    summary = Trip.objects.aggregate(
+        trips_count=Count("id"),
+        min_duration=Min(TRIP_DURATION),
+        max_duration=Max(TRIP_DURATION),
+        avg_duration=Avg(TRIP_DURATION),
+    )
+    if summary["trips_count"]:
+        # к разности дат добавляем день начала поездки
+        summary["min_days"] = summary["min_duration"].days + 1
+        summary["max_days"] = summary["max_duration"].days + 1
+        summary["avg_days"] = round(
+            summary["avg_duration"].total_seconds() / 86400 + 1, 1
+        )
+
+    active_notes = Count("notes", filter=Q(notes__is_archived=False))
+    trip_stats = Trip.objects.annotate(notes_count=active_notes).order_by(
+        "-notes_count", "title"
+    )
+    traveler_stats = Traveler.objects.annotate(
+        notes_count=active_notes
+    ).order_by("-notes_count", "name")
+    country_stats = list(
+        Trip.objects.values("country")
+        .annotate(trips_count=Count("id"), duration=Sum(TRIP_DURATION))
+        .order_by("-trips_count", "country")
+    )
+    for row in country_stats:
+        row["total_days"] = row["duration"].days + row["trips_count"]
+
+    busy_trips = trip_stats.filter(notes_count__gt=1)
+    latest_notes = (
+        Note.objects.filter(is_archived=False)
+        .select_related("trip")
+        .order_by("-note_date", "-id")[:3]
+    )
 
     return render(
         request,
         "notes/statistics.html",
         {
             "summary": summary,
-            "notes_count": notes_count["notes_count"],
+            "notes_count": Note.objects.filter(is_archived=False).count(),
+            "archived_count": Note.objects.filter(is_archived=True).count(),
             "trip_stats": trip_stats,
             "traveler_stats": traveler_stats,
             "country_stats": country_stats,
