@@ -1,15 +1,13 @@
 from datetime import date
 
+from django.contrib import messages
 from django.db.models import Count, Q
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 
 from notes.models import Note
-from travelnotes.query_utils import (
-    parse_date,
-    parse_positive_int,
-    text_search,
-)
+from travelnotes.query_utils import parse_positive_int, text_search
 
+from .forms import AvailableDateForm, TripForm
 from .models import Trip
 
 # Допустимые значения параметра sort -> поля для order_by()
@@ -82,14 +80,12 @@ def trip_detail(request, slug):
 
 
 def available_trips(request):
-    raw_date = request.GET.get("date", "")
-    note_date = parse_date(raw_date)
+    form = AvailableDateForm(request.GET or None)
     trips_qs = Trip.objects.none()
-    error = ""
+    note_date = None
 
-    if raw_date and note_date is None:
-        error = "Неверный формат даты."
-    elif note_date:
+    if form.is_valid():
+        note_date = form.cleaned_data["date"]
         # день занимают только активные заметки:
         # черновики и архивные заметки его не блокируют
         busy_trip_ids = (
@@ -106,10 +102,32 @@ def available_trips(request):
     return render(
         request,
         "trips/available.html",
-        {
-            "trips": trips_qs,
-            "raw_date": raw_date,
-            "note_date": note_date,
-            "error": error,
-        },
+        {"form": form, "trips": trips_qs, "note_date": note_date},
+    )
+
+
+def trip_create(request):
+    form = TripForm(request.POST or None, request.FILES or None)
+    if form.is_valid():
+        trip = form.save()
+        messages.success(request, f"Поездка «{trip}» добавлена.")
+        return redirect(trip)
+    return render(
+        request, "trips/trip_form.html", {"form": form, "is_edit": False}
+    )
+
+
+def trip_edit(request, slug):
+    trip = get_object_or_404(Trip, slug=slug)
+    form = TripForm(
+        request.POST or None, request.FILES or None, instance=trip
+    )
+    if form.is_valid():
+        form.save()
+        messages.success(request, f"Поездка «{trip}» изменена.")
+        return redirect(trip)
+    return render(
+        request,
+        "trips/trip_form.html",
+        {"form": form, "is_edit": True, "trip": trip},
     )

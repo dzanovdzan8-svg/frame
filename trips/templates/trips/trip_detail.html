@@ -13,6 +13,9 @@
         <div class="card trip-card">
             <div class="card-body">
                 <h1 class="card-title">{{ trip.title }}</h1>
+                {% if trip.image %}
+                    <img src="{{ trip.image.url }}" alt="{{ trip.title }}" class="trip-photo mb-3">
+                {% endif %}
 
                 <p class="card-text">
                     <strong>ID:</strong> {{ trip.id }}
@@ -34,6 +37,15 @@
                     {% endif %}
                 </p>
             </div>
+        </div>
+
+        <div class="d-flex gap-2 mt-3">
+            <a href="{% url 'trips:edit' trip.slug %}" class="btn btn-primary">
+                Изменить поездку
+            </a>
+            <a href="{% url 'notes:create' %}?trip={{ trip.pk }}" class="btn btn-success">
+                + Заметка
+            </a>
         </div>
 
         <h2 class="h4 mt-4">

@@ -7,36 +7,31 @@
 {% block content %}
     <h1>Поездки без заметки на выбранный день</h1>
 
-    <form method="get" class="row g-2 align-items-end mb-3">
+    <form method="get" class="row g-2 align-items-start mb-3" novalidate>
         <div class="col-auto">
-            <label for="date" class="form-label">Дата</label>
-            <input
-                type="date"
-                id="date"
-                name="date"
-                value="{{ raw_date }}"
-                class="form-control"
-            >
+            {{ form.date }}
+            {% for error in form.date.errors %}
+                <div class="invalid-feedback d-block">{{ error }}</div>
+            {% endfor %}
         </div>
         <div class="col-auto">
             <button type="submit" class="btn btn-primary">Найти</button>
         </div>
     </form>
 
-    {% if error %}
-        <p class="text-danger">{{ error }}</p>
-    {% elif note_date %}
+    {% if note_date %}
         <h2 class="h4">Дата: {{ note_date|date:"d.m.Y" }}</h2>
         {% for trip in trips %}
             <article class="card trip-card mb-3">
                 <div class="card-body">
                     <h3 class="card-title h5">{{ trip.title }}</h3>
                     <p class="card-text">{{ trip.country }}</p>
-                    <a
-                        href="{{ trip.get_absolute_url }}"
-                        class="btn btn-outline-secondary"
-                    >
+                    <a href="{{ trip.get_absolute_url }}" class="btn btn-outline-secondary">
                         Подробнее
+                    </a>
+                    <a href="{% url 'notes:create' %}?trip={{ trip.pk }}&date={{ note_date|date:'Y-m-d' }}"
+                       class="btn btn-primary">
+                        Написать заметку
                     </a>
                 </div>
             </article>

@@ -22,6 +22,11 @@ class Trip(models.Model):
     country = models.CharField("страна", max_length=100)
     start_date = models.DateField("дата начала")
     end_date = models.DateField("дата окончания")
+    image = models.ImageField(
+        "фотография",
+        upload_to="trips/",
+        blank=True,
+    )
     # Длительность в днях (оба дня включительно) считает сама база:
     # julianday(end_date) - julianday(start_date) + 1
     duration_days = models.GeneratedField(

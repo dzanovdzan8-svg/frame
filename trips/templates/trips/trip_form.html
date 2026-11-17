@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}
+    {% if is_edit %}Изменение поездки{% else %}Новая поездка{% endif %} – Путевые заметки
+{% endblock %}
+
+{% block content %}
+    <h1>
+        {% if is_edit %}Изменение поездки «{{ trip.title }}»{% else %}Новая поездка{% endif %}
+    </h1>
+
+    {% if is_edit and trip.image %}
+        <img src="{{ trip.image.url }}" alt="{{ trip.title }}" class="trip-photo mb-3">
+    {% endif %}
+
+    <form method="post" enctype="multipart/form-data" class="col-lg-8" novalidate>
+        {% csrf_token %}
+        {% include "includes/form_fields.html" %}
+        <button type="submit" class="btn btn-primary">Сохранить</button>
+        {% if is_edit %}
+            <a href="{{ trip.get_absolute_url }}" class="btn btn-outline-secondary">Отмена</a>
+        {% else %}
+            <a href="{% url 'trips:list' %}" class="btn btn-outline-secondary">Отмена</a>
+        {% endif %}
+    </form>
+{% endblock %}

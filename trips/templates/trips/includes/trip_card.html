@@ -1,4 +1,7 @@
 <article class="card trip-card mb-3">
+    {% if trip.image %}
+        <img src="{{ trip.image.url }}" alt="{{ trip.title }}" class="card-img-top trip-card-img">
+    {% endif %}
     <div class="card-body">
         <h2 class="card-title h4">
             {{ trip.title|default:"Без названия" }}

@@ -1,7 +1,12 @@
+import shutil
+import tempfile
 from datetime import date
+from io import BytesIO
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError
-from django.test import TestCase
+from django.test import TestCase, override_settings
+from PIL import Image
 
 from notes.models import Note
 
@@ -170,4 +175,77 @@ class EmptyTripsTests(TestCase):
         response = self.client.get("/trips/")
         self.assertContains(response, "Поездки не найдены.")
         response = self.client.get("/trips/baikal/")
+        self.assertEqual(response.status_code, 404)
+
+
+def png_file(name="photo.png"):
+    buffer = BytesIO()
+    Image.new("RGB", (40, 30), (30, 120, 160)).save(buffer, "PNG")
+    return SimpleUploadedFile(name, buffer.getvalue(), "image/png")
+
+
+class TripFormViewsTests(TestCase):
+    fixtures = ["travelnotes"]
+
+    def setUp(self):
+        media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media, ignore_errors=True)
+        override = override_settings(MEDIA_ROOT=media)
+        override.enable()
+        self.addCleanup(override.disable)
+
+    def test_create_trip_with_image(self):
+        response = self.client.post("/trips/create/", {
+            "title": "  Карелия   на байдарках ",
+            "country": "Россия",
+            "start_date": "2027-06-01",
+            "end_date": "2027-06-07",
+            "image": png_file(),
+        })
+        trip = Trip.objects.get(slug="kareliya-na-baidarkah")
+        self.assertRedirects(response, trip.get_absolute_url())
+        self.assertEqual(trip.title, "Карелия на байдарках")
+        self.assertTrue(trip.image.name.startswith("trips/"))
+        response = self.client.get(trip.get_absolute_url())
+        self.assertContains(response, trip.image.url)
+
+    def test_form_uses_multipart_and_csrf(self):
+        response = self.client.get("/trips/create/")
+        self.assertContains(response, 'enctype="multipart/form-data"')
+        self.assertContains(response, "csrfmiddlewaretoken")
+
+    def test_end_before_start_is_error(self):
+        response = self.client.post("/trips/create/", {
+            "title": "X", "country": "Y",
+            "start_date": "2027-06-07", "end_date": "2027-06-01",
+        })
+        self.assertContains(response, "не может быть раньше начала")
+        self.assertEqual(Trip.objects.count(), 3)
+
+    def test_not_an_image_is_rejected(self):
+        fake = SimpleUploadedFile("photo.png", b"not an image", "image/png")
+        response = self.client.post("/trips/create/", {
+            "title": "X", "country": "Y",
+            "start_date": "2027-06-01", "end_date": "2027-06-02",
+            "image": fake,
+        })
+        self.assertTrue(response.context["form"].has_error("image"))
+
+    def test_edit_cannot_leave_notes_outside_period(self):
+        response = self.client.post(f"{BAIKAL_URL}edit/", {
+            "title": "Байкал: неделя на берегу", "country": "Россия",
+            "start_date": "2026-07-13", "end_date": "2026-07-17",
+        })
+        self.assertContains(response, "Заметок вне нового периода: 1")
+
+    def test_edit_trip(self):
+        response = self.client.post(f"{BAIKAL_URL}edit/", {
+            "title": "Байкал: неделя на берегу", "country": "Россия",
+            "start_date": "2026-07-10", "end_date": "2026-07-20",
+        })
+        self.assertRedirects(response, BAIKAL_URL)
+        self.assertEqual(Trip.objects.get(pk=1).duration_days, 11)
+
+    def test_edit_missing_trip_is_404(self):
+        response = self.client.get("/trips/net-takoi/edit/")
         self.assertEqual(response.status_code, 404)

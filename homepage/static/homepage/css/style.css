@@ -48,3 +48,16 @@ body {
     font-weight: 700;
     border-bottom: 2px solid #1d6b73;
 }
+
+/* Фотографии поездок (ПР11) */
+.trip-photo {
+    max-width: 100%;
+    max-height: 320px;
+    border-radius: 8px;
+    object-fit: cover;
+}
+
+.trip-card-img {
+    max-height: 180px;
+    object-fit: cover;
+}
