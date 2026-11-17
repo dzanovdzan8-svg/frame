@@ -1,6 +1,13 @@
 <nav class="nav container site-nav">
     <a class="nav-link" href="{% url 'homepage:index' %}">Главная</a>
-    <a class="nav-link" href="{% url 'trips:list' %}">Поездки</a>
-    <a class="nav-link" href="{% url 'notes:list' %}">Заметки</a>
+    <a class="nav-link" href="{% url 'trips:list' %}">
+        Поездки
+        <span class="badge bg-light text-dark">{{ nav_trips_count }}</span>
+    </a>
+    <a class="nav-link" href="{% url 'notes:list' %}">
+        Заметки
+        <span class="badge bg-light text-dark">{{ nav_active_notes_count }}</span>
+    </a>
     <a class="nav-link" href="{% url 'notes:statistics' %}">Статистика</a>
+    <a class="nav-link" href="{% url 'admin:index' %}">Админка</a>
 </nav>

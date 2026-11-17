@@ -10,6 +10,7 @@
     <p class="lead">
         Поездок: {{ summary.trips_count }}.
         Активных заметок: {{ notes_count }}.
+        Черновиков: {{ status_counts.draft }}.
         В архиве: {{ archived_count }}.
     </p>
     {% if summary.trips_count %}

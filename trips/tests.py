@@ -7,6 +7,8 @@ from notes.models import Note
 
 from .models import Trip
 
+BAIKAL_URL = "/trips/baikal-nedelya-na-beregu/"
+
 
 class TripModelTests(TestCase):
     fixtures = ["travelnotes"]
@@ -17,6 +19,22 @@ class TripModelTests(TestCase):
         self.assertEqual(trip.duration_days, 8)
         self.assertTrue(trip.includes_day(date(2026, 7, 12)))
         self.assertFalse(trip.includes_day(date(2026, 7, 20)))
+
+    def test_slug_and_absolute_url(self):
+        trip = Trip.objects.get(pk=1)
+        self.assertEqual(trip.slug, "baikal-nedelya-na-beregu")
+        self.assertEqual(trip.get_absolute_url(), BAIKAL_URL)
+
+    def test_new_trip_gets_unique_slug_and_duration(self):
+        trip = Trip.objects.create(
+            title="Байкал: неделя на берегу",
+            country="Россия",
+            start_date=date(2027, 1, 1),
+            end_date=date(2027, 1, 3),
+        )
+        trip.refresh_from_db()
+        self.assertEqual(trip.slug, "baikal-nedelya-na-beregu-2")
+        self.assertEqual(trip.duration_days, 3)
 
     def test_reverse_relation_notes(self):
         trip = Trip.objects.get(pk=1)
@@ -41,7 +59,7 @@ class TripPagesTests(TestCase):
         self.assertTemplateUsed(response, "trips/trip_list.html")
         self.assertTemplateUsed(response, "trips/includes/trip_card.html")
         self.assertContains(response, "Всего поездок: 3")
-        self.assertContains(response, 'href="/trips/1/"')
+        self.assertContains(response, f'href="{BAIKAL_URL}"')
 
     def test_trip_list_reads_database(self):
         Trip.objects.filter(pk=1).update(title="Новое имя")
@@ -86,14 +104,14 @@ class TripPagesTests(TestCase):
         self.assertContains(response, "Поездки не найдены.")
 
     def test_trip_detail_with_notes(self):
-        response = self.client.get("/trips/1/")
+        response = self.client.get(BAIKAL_URL)
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, "trips/trip_detail.html")
         self.assertContains(response, "Заметки поездки (3)")
         self.assertContains(response, "Анна Смирнова")
 
     def test_missing_trip_returns_404(self):
-        response = self.client.get("/trips/9999/")
+        response = self.client.get("/trips/net-takoi-poezdki/")
         self.assertEqual(response.status_code, 404)
 
     def test_available_page_without_date(self):
@@ -131,9 +149,25 @@ class TripPagesTests(TestCase):
         self.assertEqual(Trip.objects.count(), 3)
 
 
+class TripQueriesTests(TestCase):
+    """Количество SQL-запросов не зависит от числа поездок."""
+
+    fixtures = ["travelnotes"]
+
+    def test_trip_list_queries(self):
+        # навигация (1) + список с подсчётом заметок (1) + страны (1)
+        with self.assertNumQueries(3):
+            self.client.get("/trips/")
+
+    def test_trip_detail_queries(self):
+        # навигация, поездка, заметки с авторами (JOIN), заметка на сегодня
+        with self.assertNumQueries(4):
+            self.client.get(BAIKAL_URL)
+
+
 class EmptyTripsTests(TestCase):
     def test_empty_database_does_not_break_pages(self):
         response = self.client.get("/trips/")
         self.assertContains(response, "Поездки не найдены.")
-        response = self.client.get("/trips/1/")
+        response = self.client.get("/trips/baikal/")
         self.assertEqual(response.status_code, 404)

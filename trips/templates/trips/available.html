@@ -33,7 +33,7 @@
                     <h3 class="card-title h5">{{ trip.title }}</h3>
                     <p class="card-text">{{ trip.country }}</p>
                     <a
-                        href="{% url 'trips:detail' trip.id %}"
+                        href="{{ trip.get_absolute_url }}"
                         class="btn btn-outline-secondary"
                     >
                         Подробнее

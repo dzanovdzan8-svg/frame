@@ -1,9 +1,11 @@
 from datetime import date
 from io import StringIO
 
+from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.db import IntegrityError
+from django.db import IntegrityError, connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
 from travelers.models import Traveler
 from trips.models import Trip
@@ -49,6 +51,36 @@ class NoteModelTests(TestCase):
         self.assertFalse(Note.objects.filter(pk=note.pk).exists())
 
 
+class NoteQuerySetTests(TestCase):
+    fixtures = ["travelnotes"]
+
+    def test_status_methods(self):
+        self.assertEqual(Note.objects.active().count(), 6)
+        self.assertEqual(Note.objects.archived().count(), 1)
+        self.assertEqual(Note.objects.drafts().count(), 0)
+
+    def test_blocking_excludes_checked_note(self):
+        day = date(2026, 7, 12)
+        self.assertTrue(Note.objects.blocking(1, day).exists())
+        self.assertFalse(
+            Note.objects.blocking(1, day, exclude_pk=1).exists()
+        )
+
+    def test_draft_does_not_block_day(self):
+        Note.objects.filter(pk=1).update(status=Note.Status.DRAFT)
+        self.assertFalse(
+            Note.objects.blocking(1, date(2026, 7, 12)).exists()
+        )
+
+    def test_with_related_uses_one_query(self):
+        with self.assertNumQueries(1):
+            names = [
+                (note.trip.title, note.traveler.name)
+                for note in Note.objects.with_related()
+            ]
+        self.assertEqual(len(names), 7)
+
+
 class LoadPr7DataTests(TestCase):
     def test_transfer_keeps_counts_and_links(self):
         call_command("load_pr7_data", stdout=StringIO())
@@ -57,7 +89,9 @@ class LoadPr7DataTests(TestCase):
         self.assertEqual(Traveler.objects.count(), 2)
         self.assertEqual(Note.objects.count(), 7)
         self.assertEqual(Note.objects.get(pk=6).trip_id, 3)
-        self.assertTrue(Note.objects.get(pk=7).is_archived)
+        self.assertEqual(
+            Note.objects.get(pk=7).status, Note.Status.ARCHIVED
+        )
 
 
 class NotePagesTests(TestCase):
@@ -69,7 +103,7 @@ class NotePagesTests(TestCase):
         self.assertTemplateUsed(response, "notes/note_list.html")
         self.assertTemplateUsed(response, "notes/includes/note_status.html")
         self.assertContains(response, "Всего заметок: 6")
-        self.assertNotContains(response, "Черновик")
+        self.assertNotContains(response, "Черновик, заменён")
 
     def test_all_and_archived_filters(self):
         response = self.client.get("/notes/", {"status": "all"})
@@ -130,6 +164,8 @@ class NotePagesTests(TestCase):
         self.assertContains(response, "Россия: поездок 2")
         self.assertContains(response, "всего 17 дн.")
         self.assertContains(response, "Байкал: неделя на берегу – 3")
+        self.assertContains(response, "Черновиков: 0")
+        self.assertContains(response, "В архиве: 1")
 
     def test_statistics_includes_trip_without_notes(self):
         Note.objects.filter(trip_id=2).delete()
@@ -148,3 +184,65 @@ class EmptyNotesTests(TestCase):
         response = self.client.get("/notes/statistics/")
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Таких поездок пока нет.")
+
+
+class AdminTests(TestCase):
+    fixtures = ["travelnotes"]
+
+    def setUp(self):
+        user = get_user_model().objects.create_superuser(
+            "admin", "admin@example.com", "test-password"
+        )
+        self.client.force_login(user)
+
+    def test_admin_lists_open(self):
+        for url in (
+            "/admin/",
+            "/admin/trips/trip/",
+            "/admin/travelers/traveler/",
+            "/admin/notes/note/",
+        ):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, url)
+
+    def test_admin_search_and_filter(self):
+        response = self.client.get("/admin/notes/note/", {"q": "Байкале"})
+        self.assertContains(response, "Ледяная вода")
+        response = self.client.get(
+            "/admin/notes/note/", {"status__exact": "archived"}
+        )
+        self.assertContains(response, "Черновик, заменён")
+        self.assertNotContains(response, "Ледяная вода")
+
+    def test_trip_card_shows_inline_notes(self):
+        response = self.client.get("/admin/trips/trip/1/change/")
+        self.assertContains(response, "Дошли до мыса Бурхан")
+
+    def test_admin_note_list_has_no_n_plus_one(self):
+        # число запросов не растёт вместе с числом заметок:
+        # поездка и автор приходят в одном запросе через JOIN
+        with CaptureQueriesContext(connection) as before:
+            self.client.get("/admin/notes/note/")
+        for day in range(4, 9):
+            Note.objects.create(
+                trip_id=3, traveler_id=2, note_date=date(2026, 5, day)
+            )
+        with CaptureQueriesContext(connection) as after:
+            self.client.get("/admin/notes/note/")
+        self.assertEqual(len(before), len(after))
+
+    def test_make_active_action_respects_busy_day(self):
+        Note.objects.create(
+            trip_id=3,
+            traveler_id=1,
+            note_date=date(2026, 5, 4),
+            status=Note.Status.DRAFT,
+        )
+        self.client.post(
+            "/admin/notes/note/",
+            {"action": "make_active", "_selected_action": ["7"]},
+        )
+        # день 2026-05-03 занят заметкой №6, поэтому №7 остаётся в архиве
+        self.assertEqual(
+            Note.objects.get(pk=7).status, Note.Status.ARCHIVED
+        )

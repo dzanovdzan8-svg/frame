@@ -10,8 +10,9 @@
 Проект развивается поэтапно: консольная версия (ПР1–ПР3) дополнена
 веб-интерфейсом на Django (ПР5), веб-страницы переведены на систему
 шаблонов Django (ПР6), данные перенесены в реляционную базу SQLite
-(ПР7), а затем описаны моделями Django и получаются через Django ORM
-(ПР9).
+(ПР7), затем описаны моделями Django и получаются через Django ORM
+(ПР9); настроена административная панель, статусы заметок и анализ
+SQL-запросов (ПР10).
 
 **Целевая аудитория:** путешественники, любители походов, travel-блогеры.
 
@@ -23,6 +24,7 @@
 - HTML5, CSS3, JavaScript;
 - Bootstrap 5.3.3 (локальная копия в `homepage/static/homepage/css/`);
 - SQLite, Django ORM (модели, миграции, QuerySet);
+- Django Admin, Django Debug Toolbar;
 - модуль `sqlite3` – только для чтения базы ПР7 при переносе данных;
 - JSON — исходные данные и консольная версия;
 - Git, pytest, flake8.
@@ -33,11 +35,15 @@
 
 | Модель | Приложение | Поля | Связи и ограничения |
 |--------|------------|------|---------------------|
-| `Trip` – поездка | `trips` | `title`, `country`, `start_date`, `end_date` | `CheckConstraint`: окончание не раньше начала; свойство `duration_days` |
+| `Trip` – поездка | `trips` | `title`, `slug`, `country`, `start_date`, `end_date`, `duration_days` | `CheckConstraint`: окончание не раньше начала; `slug` уникален, формируется из названия; `duration_days` – `GeneratedField` |
 | `Traveler` – путешественник | `travelers` | `name`, `email` (unique) | – |
-| `Note` – заметка | `notes` | `trip`, `traveler`, `note_date`, `text`, `is_archived` | `ForeignKey` на `Trip` (`CASCADE`, `related_name="notes"`) и `Traveler` (`PROTECT`, `related_name="notes"`); `UniqueConstraint` по (`trip`, `note_date`) с условием `is_archived=False` |
+| `Note` – заметка | `notes` | `trip`, `traveler`, `note_date`, `text`, `status` | `ForeignKey` на `Trip` (`CASCADE`, `related_name="notes"`) и `Traveler` (`PROTECT`, `related_name="notes"`); `UniqueConstraint` по (`trip`, `note_date`) с условием `status="active"` |
 
 Обратные связи: `trip.notes.all()`, `traveler.notes.all()`.
+
+Статусы заметки (`Note.Status`, `TextChoices`): `active` – «Активна»
+(занимает день поездки), `draft` – «Черновик», `archived` – «В архиве».
+Черновики и архивные заметки день не занимают.
 
 Классы консольной версии (пакет `models/`) сохранены:
 
@@ -88,7 +94,9 @@ travel_notes/
 │
 ├── travelnotes/             # настройки и маршрутизация Django
 │   ├── settings.py
-│   ├── query_utils.py       # поиск, разбор параметров, длительность
+│   ├── query_utils.py       # поиск, разбор параметров запроса
+│   ├── slugs.py             # slug из русского названия
+│   ├── context_processors.py
 │   └── urls.py
 │
 ├── templates/               # шаблоны уровня проекта
@@ -109,6 +117,7 @@ travel_notes/
 │
 ├── trips/
 │   ├── migrations/
+│   ├── admin.py             # TripAdmin + заметки поездки (inline)
 │   ├── models.py            # модель Trip
 │   ├── templates/trips/
 │   │   ├── includes/trip_card.html
@@ -119,13 +128,15 @@ travel_notes/
 │
 ├── travelers/
 │   ├── migrations/
+│   ├── admin.py             # TravelerAdmin + заметки автора (inline)
 │   └── models.py            # модель Traveler
 │
 ├── notes/
 │   ├── management/commands/
 │   │   └── load_pr7_data.py # перенос данных из базы ПР7
 │   ├── migrations/
-│   ├── models.py            # модель Note
+│   ├── admin.py             # NoteAdmin
+│   ├── models.py            # модель Note, NoteQuerySet
 │   ├── templates/notes/
 │   │   ├── includes/note_status.html
 │   │   ├── note_list.html
@@ -152,10 +163,11 @@ travel_notes/
 | `/` | `homepage:index` | `index()` | `homepage/index.html` |
 | `/trips/?q=&country=&min_days=&sort=` | `trips:list` | `trips()` | `trips/trip_list.html` |
 | `/trips/available/` | `trips:available` | `available_trips()` | `trips/available.html` |
-| `/trips/<int:trip_id>/` | `trips:detail` | `trip_detail()` | `trips/trip_detail.html` |
+| `/trips/<slug:slug>/` | `trips:detail` | `trip_detail()` | `trips/trip_detail.html` |
 | `/notes/?status=&q=&date=&trip=&traveler=&sort=&page=` | `notes:list` | `notes()` | `notes/note_list.html` |
 | `/notes/statistics/` | `notes:statistics` | `statistics()` | `notes/statistics.html` |
 | `/notes/<int:note_id>/` | `notes:detail` | `note_detail()` | `notes/note_detail.html` |
+| `/admin/` | – | Django Admin | – |
 
 Если поездка или заметка не найдены, `get_object_or_404()` возвращает
 ответ 404, который оформляется шаблоном `templates/404.html`
@@ -332,7 +344,71 @@ python manage.py load_pr7_data
 `status`, неверная дата, `page=x`) не приводят к ошибке: подставляются
 значения по умолчанию или выводится сообщение.
 
-## 10. Запуск
+## 10. Административная панель и анализ запросов (ПР10)
+
+### Django Admin
+
+Адрес `/admin/`, вход под суперпользователем
+(`python manage.py createsuperuser`). Интерфейс на русском:
+`LANGUAGE_CODE = "ru-RU"`, у приложений `verbose_name` («Поездки»,
+«Путешественники», «Заметки»), у моделей и полей – `verbose_name`,
+заголовки `admin.site.site_header` / `site_title` / `index_title`.
+
+| Модель | Список | Поиск | Фильтры | Прочее |
+|--------|--------|-------|---------|--------|
+| `Trip` | название, страна, даты, длительность, число активных заметок | название, страна | страна, дата начала | `date_hierarchy`, `slug` и длительность только для чтения, заметки поездки – `TabularInline`, кнопка «Смотреть на сайте» (`get_absolute_url()`) |
+| `Traveler` | id, имя, e-mail, всего заметок | имя, e-mail | – | заметки автора – `TabularInline` |
+| `Note` | id, дата, поездка, автор, статус, начало текста | текст, название поездки, имя автора | статус, поездка, автор, дата | `list_editable` для статуса, `list_select_related`, `autocomplete_fields`, `date_hierarchy`, действия «Перенести в архив» и «Сделать активными» |
+
+Число заметок в списках поездок и авторов считается через
+`get_queryset().annotate(Count(...))` – одним запросом, сортировка по
+этому столбцу работает. Действие «Сделать активными» проверяет, не занят
+ли день поездки другой активной заметкой; при прямом изменении статуса в
+форме проверку выполняет `UniqueConstraint` (форма показывает ошибку).
+
+### Статусы и менеджер QuerySet
+
+Поле `is_archived` заменено полем `status`. Переход выполнен тремя
+миграциями: `0002_note_status` (новое поле), `0003_status_from_is_archived`
+(перенос данных `RunPython`, есть обратная операция),
+`0004_remove_is_archived` (удаление старого поля и новое условие
+уникальности).
+
+`NoteQuerySet` (`Note.objects = NoteQuerySet.as_manager()`):
+`active()`, `drafts()`, `archived()`, `with_related()`
+(`select_related("trip", "traveler")`), `on_date(day)`,
+`blocking(trip, day, exclude_pk)` – активные заметки, которые занимают
+день. Методы используются в представлениях и в админке.
+
+### slug, GeneratedField, контекстный процессор
+
+- `Trip.slug` – адрес поездки `/trips/baikal-nedelya-na-beregu/`;
+  заполнен для старых записей миграцией `0003_fill_trip_slugs`, для новых
+  формируется в `save()`; ссылки строятся через `get_absolute_url()`.
+- `Trip.duration_days` – `GeneratedField`
+  (`julianday(end_date) - julianday(start_date) + 1`, `db_persist=True`);
+  используется в фильтре, сортировке и статистике (`Min`, `Max`, `Avg`,
+  `Sum`).
+- `travelnotes.context_processors.site_summary` передаёт во все шаблоны
+  число поездок и активных заметок (бейджи в навигации), одним
+  запросом.
+
+### Django Debug Toolbar
+
+Подключается только при `DEBUG = True` и не во время тестов
+(`INTERNAL_IPS = ["127.0.0.1"]`). Результаты проверки (панель SQL):
+
+| Страница | Запросов | Что выполняется |
+|----------|----------|-----------------|
+| `/trips/` | 3 | навигация; поездки с `COUNT` заметок (`LEFT JOIN`, `GROUP BY`); список стран |
+| `/trips/<slug>/` | 4 | навигация; поездка по slug; заметки с авторами (`INNER JOIN`); `EXISTS` заметки на сегодня |
+| `/notes/` | 5 | навигация; `COUNT` для пагинатора; страница заметок (`JOIN` поездки и автора, `LIMIT`); списки для фильтров |
+| `/admin/notes/note/` | не зависит от числа заметок | `list_select_related` вместо отдельного запроса на каждую строку |
+
+Число запросов закреплено тестами (`assertNumQueries`,
+`CaptureQueriesContext`).
+
+## 11. Запуск
 
 ```text
 python -m venv venv
@@ -340,6 +416,7 @@ venv\Scripts\activate          # Windows; Linux/macOS: source venv/bin/activate
 pip install -r requirements.txt
 python manage.py migrate
 python manage.py load_pr7_data # перенести данные из базы ПР7
+python manage.py createsuperuser
 python manage.py runserver
 ```
 
@@ -351,7 +428,7 @@ python manage.py runserver
 python main.py
 ```
 
-## 11. Проверка
+## 12. Проверка
 
 ```text
 python manage.py check
@@ -362,15 +439,14 @@ flake8 . --extend-exclude=venv
 python manage.py findstatic homepage/img/logo.png
 ```
 
-## 12. Git
+## 13. Git
 
-Коммиты практических работ начинаются с метки `PR1:` … `PR9:`.
-Метки `pr1`, `pr2`, `pr3`, `pr5`, `pr6`, `pr7`, `pr9` указывают на состояние проекта
+Коммиты практических работ начинаются с метки `PR1:` … `PR10:`.
+Метки `pr1`, `pr2`, `pr3`, `pr5`, `pr6`, `pr7`, `pr9`, `pr10` указывают на состояние проекта
 после соответствующей работы.
 
-## 13. План развития
+## 14. План развития
 
-- административная панель Django;
 - формы создания и редактирования заметок;
 - регистрация и авторизация пользователей;
 - использование отложенной логики ПР3 (создание и архивирование заметок,

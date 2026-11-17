@@ -1,13 +1,7 @@
 """Общие функции для построения ORM-запросов."""
 from datetime import date
 
-from django.db.models import DurationField, ExpressionWrapper, F, Q
-
-# Длительность поездки: end_date - start_date (timedelta).
-# Сам день начала в разность не входит, поэтому в днях это duration + 1.
-TRIP_DURATION = ExpressionWrapper(
-    F("end_date") - F("start_date"), output_field=DurationField()
-)
+from django.db.models import Q
 
 
 def text_search(query, *fields):

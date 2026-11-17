@@ -16,7 +16,7 @@
 
                 <p class="card-text">
                     <strong>Поездка:</strong>
-                    <a href="{% url 'trips:detail' note.trip_id %}">
+                    <a href="{{ note.trip.get_absolute_url }}">
                         {{ note.trip.title }}
                     </a>
                 </p>

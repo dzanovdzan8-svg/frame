@@ -1,11 +1,10 @@
-from datetime import date, timedelta
+from datetime import date
 
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, render
 
 from notes.models import Note
 from travelnotes.query_utils import (
-    TRIP_DURATION,
     parse_date,
     parse_positive_int,
     text_search,
@@ -18,7 +17,7 @@ TRIP_SORTING = {
     "start": ("Сначала ранние", ["start_date", "id"]),
     "-start": ("Сначала поздние", ["-start_date", "-id"]),
     "title": ("По названию", ["title"]),
-    "-duration": ("Сначала длинные", ["-duration", "title"]),
+    "-duration": ("Сначала длинные", ["-duration_days", "title"]),
     "-notes": ("По числу заметок", ["-notes_count", "title"]),
 }
 
@@ -32,15 +31,14 @@ def trips(request):
         sort = "start"
 
     trips_qs = Trip.objects.annotate(
-        duration=TRIP_DURATION,
-        notes_count=Count("notes", filter=Q(notes__is_archived=False)),
+        notes_count=Count(
+            "notes", filter=Q(notes__status=Note.Status.ACTIVE)
+        ),
     )
     if country:
         trips_qs = trips_qs.filter(country=country)
     if min_days > 1:
-        trips_qs = trips_qs.filter(
-            duration__gte=timedelta(days=min_days - 1)
-        )
+        trips_qs = trips_qs.filter(duration_days__gte=min_days)
     if query:
         trips_qs = trips_qs.filter(text_search(query, "title", "country"))
     trips_qs = trips_qs.order_by(*TRIP_SORTING[sort][1])
@@ -66,14 +64,12 @@ def trips(request):
     )
 
 
-def trip_detail(request, trip_id):
-    trip = get_object_or_404(Trip, pk=trip_id)
+def trip_detail(request, slug):
+    trip = get_object_or_404(Trip, slug=slug)
     trip_notes = trip.notes.select_related("traveler").order_by(
         "note_date", "id"
     )
-    today_free = not trip.notes.filter(
-        note_date=date.today(), is_archived=False
-    ).exists()
+    today_free = not trip.notes.active().on_date(date.today()).exists()
     return render(
         request,
         "trips/trip_detail.html",
@@ -94,9 +90,11 @@ def available_trips(request):
     if raw_date and note_date is None:
         error = "Неверный формат даты."
     elif note_date:
-        busy_trip_ids = Note.objects.filter(
-            note_date=note_date, is_archived=False
-        ).values("trip_id")
+        # день занимают только активные заметки:
+        # черновики и архивные заметки его не блокируют
+        busy_trip_ids = (
+            Note.objects.active().on_date(note_date).values("trip_id")
+        )
         trips_qs = (
             Trip.objects.filter(
                 start_date__lte=note_date, end_date__gte=note_date
