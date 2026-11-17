@@ -5,7 +5,10 @@
 {% endblock %}
 
 {% block content %}
-    <h1>Заметки</h1>
+    <div class="d-flex justify-content-between align-items-center">
+        <h1>Заметки</h1>
+        <a href="{% url 'notes:create' %}" class="btn btn-success">+ Новая заметка</a>
+    </div>
 
     <p>
         {% for key, item in statuses.items %}
@@ -18,59 +21,33 @@
         {% endfor %}
     </p>
 
-    <form method="get" class="row g-2 align-items-end mb-3">
+    <form method="get" class="row g-2 align-items-end mb-3" novalidate>
         <input type="hidden" name="status" value="{{ status }}">
-        <div class="col-auto">
-            <label for="q" class="form-label">Поиск</label>
-            <input type="search" name="q" id="q" value="{{ query }}"
-                   placeholder="текст или поездка" class="form-control">
-        </div>
-        <div class="col-auto">
-            <label for="date" class="form-label">Дата</label>
-            <input type="date" name="date" id="date" value="{{ raw_date }}"
-                   class="form-control">
-        </div>
-        <div class="col-auto">
-            <label for="trip" class="form-label">Поездка</label>
-            <select name="trip" id="trip" class="form-select">
-                <option value="">Все</option>
-                {% for trip in trips %}
-                    <option value="{{ trip.id }}" {% if trip.id == trip_id %}selected{% endif %}>
-                        {{ trip.title }}
-                    </option>
-                {% endfor %}
-            </select>
-        </div>
-        <div class="col-auto">
-            <label for="traveler" class="form-label">Автор</label>
-            <select name="traveler" id="traveler" class="form-select">
-                <option value="">Все</option>
-                {% for traveler in travelers %}
-                    <option value="{{ traveler.id }}" {% if traveler.id == traveler_id %}selected{% endif %}>
-                        {{ traveler.name }}
-                    </option>
-                {% endfor %}
-            </select>
-        </div>
-        <div class="col-auto">
-            <label for="sort" class="form-label">Сортировка</label>
-            <select name="sort" id="sort" class="form-select">
-                {% for key, item in sort_options.items %}
-                    <option value="{{ key }}" {% if key == sort %}selected{% endif %}>
-                        {{ item.0 }}
-                    </option>
-                {% endfor %}
-            </select>
-        </div>
+        {% for field in form %}
+            {% if field.name != "status" %}
+                <div class="col-auto">
+                    <label for="{{ field.id_for_label }}" class="form-label">
+                        {{ field.label }}
+                    </label>
+                    {{ field }}
+                    {% for error in field.errors %}
+                        <div class="invalid-feedback d-block">{{ error }}</div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endfor %}
         <div class="col-auto">
             <button type="submit" class="btn btn-primary">Показать</button>
             <a href="{% url 'notes:list' %}" class="btn btn-outline-secondary">Сбросить</a>
         </div>
     </form>
 
-    {% for error in errors %}
+    {% for error in form.non_field_errors %}
         <p class="text-danger">{{ error }}</p>
     {% endfor %}
+    {% if form.errors %}
+        <p class="text-danger">Фильтр содержит ошибки и не применён.</p>
+    {% endif %}
 
     <p>Всего заметок: {{ total }}</p>
 

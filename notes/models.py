@@ -4,6 +4,11 @@ from django.db.models import Q
 from travelers.models import Traveler
 from trips.models import Trip
 
+BUSY_DAY_MESSAGE = (
+    "На этот день поездки уже есть активная заметка. "
+    "Выберите другой день или сохраните заметку как черновик."
+)
+
 
 class NoteQuerySet(models.QuerySet):
     """Типовые выборки заметок."""
@@ -75,6 +80,7 @@ class Note(models.Model):
                 fields=["trip", "note_date"],
                 condition=Q(status="active"),
                 name="unique_active_note_per_trip_day",
+                violation_error_message=BUSY_DAY_MESSAGE,
             ),
         ]
 

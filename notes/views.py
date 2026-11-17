@@ -1,6 +1,8 @@
+from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db.models import Avg, Count, F, Max, Min, Q, Sum
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
 
 from travelers.models import Traveler
 from travelnotes.query_utils import (
@@ -10,6 +12,7 @@ from travelnotes.query_utils import (
 )
 from trips.models import Trip
 
+from .forms import NoteFilterForm, NoteForm
 from .models import Note
 
 NOTES_PER_PAGE = 5
@@ -32,31 +35,25 @@ NOTE_SORTING = {
 
 
 def notes(request):
-    status = request.GET.get("status", "active")
-    if status not in STATUSES:
-        status = "active"
-    sort = request.GET.get("sort", "date")
-    if sort not in NOTE_SORTING:
-        sort = "date"
-    query = request.GET.get("q", "").strip()
-    trip_id = parse_positive_int(request.GET.get("trip"))
-    traveler_id = parse_positive_int(request.GET.get("traveler"))
-    raw_date = request.GET.get("date", "")
-    note_date = parse_date(raw_date)
-    errors = []
-    if raw_date and note_date is None:
-        errors.append("Неверный формат даты, фильтр по дате не применён.")
+    # форма заполняется GET-параметрами; некорректные значения
+    # превращаются в ошибки формы, а не в исключения
+    form = NoteFilterForm(request.GET or None)
+    filters = form.cleaned_data if form.is_valid() else {}
+    status = filters.get("status") or "active"
+    sort = filters.get("sort") or "date"
 
     notes_qs = Note.objects.filter(STATUSES[status][1])
-    if trip_id:
-        notes_qs = notes_qs.filter(trip_id=trip_id)
-    if traveler_id:
-        notes_qs = notes_qs.filter(traveler_id=traveler_id)
-    if note_date:
-        notes_qs = notes_qs.on_date(note_date)
-    if query:
+    if filters.get("trip"):
+        notes_qs = notes_qs.filter(trip=filters["trip"])
+    if filters.get("traveler"):
+        notes_qs = notes_qs.filter(traveler=filters["traveler"])
+    if filters.get("date_from"):
+        notes_qs = notes_qs.filter(note_date__gte=filters["date_from"])
+    if filters.get("date_to"):
+        notes_qs = notes_qs.filter(note_date__lte=filters["date_to"])
+    if filters.get("q"):
         notes_qs = notes_qs.filter(
-            text_search(query, "text", "trip__title")
+            text_search(filters["q"], "text", "trip__title")
         )
     # values() возвращает словари с нужными полями; данные поездки и
     # автора берутся через JOIN, поэтому select_related() не нужен
@@ -83,20 +80,12 @@ def notes(request):
         request,
         "notes/note_list.html",
         {
+            "form": form,
             "page_obj": page_obj,
             "notes": page_obj.object_list,
             "total": paginator.count,
             "status": status,
             "statuses": STATUSES,
-            "sort": sort,
-            "sort_options": NOTE_SORTING,
-            "query": query,
-            "raw_date": raw_date,
-            "trip_id": trip_id,
-            "traveler_id": traveler_id,
-            "trips": Trip.objects.only("id", "title").order_by("title"),
-            "travelers": Traveler.objects.only("id", "name"),
-            "errors": errors,
         },
     )
 
@@ -104,6 +93,63 @@ def notes(request):
 def note_detail(request, note_id):
     note = get_object_or_404(Note.objects.with_related(), pk=note_id)
     return render(request, "notes/note_detail.html", {"note": note})
+
+
+def note_create(request):
+    initial = {}
+    trip_id = parse_positive_int(request.GET.get("trip"))
+    if trip_id:
+        initial["trip"] = trip_id
+    note_date = parse_date(request.GET.get("date"))
+    if note_date:
+        initial["note_date"] = note_date
+
+    form = NoteForm(request.POST or None, initial=initial)
+    if form.is_valid():
+        note = form.save()
+        messages.success(request, f"Заметка №{note.pk} сохранена.")
+        return redirect("notes:detail", note_id=note.pk)
+    return render(
+        request, "notes/note_form.html", {"form": form, "is_edit": False}
+    )
+
+
+def note_edit(request, note_id):
+    note = get_object_or_404(Note, pk=note_id)
+    form = NoteForm(request.POST or None, instance=note)
+    if form.is_valid():
+        form.save()
+        messages.success(request, f"Заметка №{note.pk} изменена.")
+        return redirect("notes:detail", note_id=note.pk)
+    return render(
+        request,
+        "notes/note_form.html",
+        {"form": form, "is_edit": True, "note": note},
+    )
+
+
+@require_POST
+def note_archive(request, note_id):
+    note = get_object_or_404(Note, pk=note_id)
+    if note.status == Note.Status.ARCHIVED:
+        messages.info(request, "Заметка уже в архиве.")
+    else:
+        note.archive()
+        messages.success(
+            request,
+            f"Заметка №{note.pk} перенесена в архив, "
+            f"день {note.note_date:%d.%m.%Y} свободен.",
+        )
+    return redirect("notes:detail", note_id=note.pk)
+
+
+def note_delete(request, note_id):
+    note = get_object_or_404(Note.objects.with_related(), pk=note_id)
+    if request.method == "POST":
+        note.delete()
+        messages.success(request, f"Заметка №{note_id} удалена.")
+        return redirect("notes:list")
+    return render(request, "notes/note_confirm_delete.html", {"note": note})
 
 
 def statistics(request):

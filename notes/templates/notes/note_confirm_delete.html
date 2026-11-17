@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}
+    Удаление заметки №{{ note.pk }} – Путевые заметки
+{% endblock %}
+
+{% block content %}
+    <h1>Удалить заметку №{{ note.pk }}?</h1>
+    <p>
+        {{ note.trip.title }}, {{ note.note_date|date:"d.m.Y" }},
+        {{ note.traveler.name }}.
+    </p>
+    <p class="text-muted">
+        Удаление нельзя отменить. Если заметка ещё может пригодиться,
+        перенесите её в архив.
+    </p>
+    <form method="post">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-danger">Удалить</button>
+        <a href="{% url 'notes:detail' note.pk %}" class="btn btn-outline-secondary">Отмена</a>
+    </form>
+{% endblock %}

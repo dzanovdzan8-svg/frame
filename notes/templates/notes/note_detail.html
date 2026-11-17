@@ -33,6 +33,22 @@
                     <strong>Статус:</strong>
                     {% include "notes/includes/note_status.html" %}
                 </p>
+                <div class="d-flex gap-2">
+                    <a href="{% url 'notes:edit' note.pk %}" class="btn btn-primary">
+                        Изменить
+                    </a>
+                    {% if note.status != "archived" %}
+                        <form method="post" action="{% url 'notes:archive' note.pk %}">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-outline-secondary">
+                                В архив
+                            </button>
+                        </form>
+                    {% endif %}
+                    <a href="{% url 'notes:delete' note.pk %}" class="btn btn-outline-danger">
+                        Удалить
+                    </a>
+                </div>
             </div>
         </div>
     {% else %}

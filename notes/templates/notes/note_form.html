@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}
+    {% if is_edit %}Изменение заметки №{{ note.pk }}{% else %}Новая заметка{% endif %} – Путевые заметки
+{% endblock %}
+
+{% block content %}
+    <h1>
+        {% if is_edit %}Изменение заметки №{{ note.pk }}{% else %}Новая заметка{% endif %}
+    </h1>
+
+    <form method="post" class="col-lg-8" novalidate>
+        {% csrf_token %}
+        {% include "includes/form_fields.html" %}
+        <button type="submit" class="btn btn-primary">Сохранить</button>
+        {% if is_edit %}
+            <a href="{% url 'notes:detail' note.pk %}" class="btn btn-outline-secondary">Отмена</a>
+        {% else %}
+            <a href="{% url 'notes:list' %}" class="btn btn-outline-secondary">Отмена</a>
+        {% endif %}
+    </form>
+{% endblock %}
