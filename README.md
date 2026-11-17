@@ -12,7 +12,8 @@
 шаблонов Django (ПР6), данные перенесены в реляционную базу SQLite
 (ПР7), затем описаны моделями Django и получаются через Django ORM
 (ПР9); настроена административная панель, статусы заметок и анализ
-SQL-запросов (ПР10).
+SQL-запросов (ПР10); заметки и поездки создаются и редактируются через
+веб-формы Django, к поездке можно загрузить фотографию (ПР11).
 
 **Целевая аудитория:** путешественники, любители походов, travel-блогеры.
 
@@ -25,6 +26,7 @@ SQL-запросов (ПР10).
 - Bootstrap 5.3.3 (локальная копия в `homepage/static/homepage/css/`);
 - SQLite, Django ORM (модели, миграции, QuerySet);
 - Django Admin, Django Debug Toolbar;
+- Django Forms (`Form`, `ModelForm`), Pillow (`ImageField`);
 - модуль `sqlite3` – только для чтения базы ПР7 при переносе данных;
 - JSON — исходные данные и консольная версия;
 - Git, pytest, flake8.
@@ -35,7 +37,7 @@ SQL-запросов (ПР10).
 
 | Модель | Приложение | Поля | Связи и ограничения |
 |--------|------------|------|---------------------|
-| `Trip` – поездка | `trips` | `title`, `slug`, `country`, `start_date`, `end_date`, `duration_days` | `CheckConstraint`: окончание не раньше начала; `slug` уникален, формируется из названия; `duration_days` – `GeneratedField` |
+| `Trip` – поездка | `trips` | `title`, `slug`, `country`, `start_date`, `end_date`, `image`, `duration_days` | `CheckConstraint`: окончание не раньше начала; `slug` уникален, формируется из названия; `duration_days` – `GeneratedField` |
 | `Traveler` – путешественник | `travelers` | `name`, `email` (unique) | – |
 | `Note` – заметка | `notes` | `trip`, `traveler`, `note_date`, `text`, `status` | `ForeignKey` на `Trip` (`CASCADE`, `related_name="notes"`) и `Traveler` (`PROTECT`, `related_name="notes"`); `UniqueConstraint` по (`trip`, `note_date`) с условием `status="active"` |
 
@@ -94,6 +96,7 @@ travel_notes/
 │
 ├── travelnotes/             # настройки и маршрутизация Django
 │   ├── settings.py
+│   ├── forms.py             # BootstrapFormMixin для всех форм
 │   ├── query_utils.py       # поиск, разбор параметров запроса
 │   ├── slugs.py             # slug из русского названия
 │   ├── context_processors.py
@@ -104,7 +107,9 @@ travel_notes/
 │   ├── 404.html
 │   └── includes/
 │       ├── navigation.html
-│       └── pagination.html
+│       ├── pagination.html
+│       ├── form_fields.html   # поля формы, подсказки, ошибки
+│       └── messages.html      # сообщения django.contrib.messages
 │
 ├── homepage/
 │   ├── static/homepage/
@@ -118,6 +123,7 @@ travel_notes/
 ├── trips/
 │   ├── migrations/
 │   ├── admin.py             # TripAdmin + заметки поездки (inline)
+│   ├── forms.py             # TripForm, AvailableDateForm
 │   ├── models.py            # модель Trip
 │   ├── templates/trips/
 │   │   ├── includes/trip_card.html
@@ -136,6 +142,7 @@ travel_notes/
 │   │   └── load_pr7_data.py # перенос данных из базы ПР7
 │   ├── migrations/
 │   ├── admin.py             # NoteAdmin
+│   ├── forms.py             # NoteFilterForm, NoteForm
 │   ├── models.py            # модель Note, NoteQuerySet
 │   ├── templates/notes/
 │   │   ├── includes/note_status.html
@@ -162,9 +169,15 @@ travel_notes/
 |-----|--------------|------|--------|
 | `/` | `homepage:index` | `index()` | `homepage/index.html` |
 | `/trips/?q=&country=&min_days=&sort=` | `trips:list` | `trips()` | `trips/trip_list.html` |
-| `/trips/available/` | `trips:available` | `available_trips()` | `trips/available.html` |
+| `/trips/create/` | `trips:create` | `trip_create()` | `trips/trip_form.html` |
+| `/trips/<slug:slug>/edit/` | `trips:edit` | `trip_edit()` | `trips/trip_form.html` |
+| `/trips/available/?date=` | `trips:available` | `available_trips()` | `trips/available.html` |
 | `/trips/<slug:slug>/` | `trips:detail` | `trip_detail()` | `trips/trip_detail.html` |
-| `/notes/?status=&q=&date=&trip=&traveler=&sort=&page=` | `notes:list` | `notes()` | `notes/note_list.html` |
+| `/notes/?status=&q=&date_from=&date_to=&trip=&traveler=&sort=&page=` | `notes:list` | `notes()` | `notes/note_list.html` |
+| `/notes/create/?trip=&date=` | `notes:create` | `note_create()` | `notes/note_form.html` |
+| `/notes/<int:note_id>/edit/` | `notes:edit` | `note_edit()` | `notes/note_form.html` |
+| `/notes/<int:note_id>/archive/` (POST) | `notes:archive` | `note_archive()` | – |
+| `/notes/<int:note_id>/delete/` | `notes:delete` | `note_delete()` | `notes/note_confirm_delete.html` |
 | `/notes/statistics/` | `notes:statistics` | `statistics()` | `notes/statistics.html` |
 | `/notes/<int:note_id>/` | `notes:detail` | `note_detail()` | `notes/note_detail.html` |
 | `/admin/` | – | Django Admin | – |
@@ -408,7 +421,69 @@ python manage.py load_pr7_data
 Число запросов закреплено тестами (`assertNumQueries`,
 `CaptureQueriesContext`).
 
-## 11. Запуск
+## 11. Веб-формы (ПР11)
+
+### Формы
+
+| Форма | Класс | Где | Назначение |
+|-------|-------|-----|------------|
+| `NoteFilterForm` | `forms.Form` | `/notes/` (GET) | поиск, период `date_from`–`date_to`, поездка, автор, статус, сортировка |
+| `AvailableDateForm` | `forms.Form` | `/trips/available/` (GET) | дата для поиска поездок без заметки |
+| `NoteForm` | `ModelForm` | создание и редактирование заметки (POST) | поля `trip`, `traveler`, `note_date`, `text`, `status` |
+| `TripForm` | `ModelForm` | создание и редактирование поездки (POST, `multipart/form-data`) | поля `title`, `country`, `start_date`, `end_date`, `image` |
+
+Классы Bootstrap (`form-control`, `form-select`, `is-invalid`) добавляет
+`BootstrapFormMixin`; поля выводятся общим шаблоном
+`includes/form_fields.html` (подпись, отметка обязательности, подсказка,
+ошибки поля и общие ошибки формы). Для дат используется виджет
+`DateInput(attrs={"type": "date"})`.
+
+### Проверка данных
+
+- `NoteFilterForm`: некорректная дата или несуществующая поездка
+  становятся ошибками формы, фильтр не применяется, страница работает;
+  `clean()` проверяет, что начало периода не позже окончания.
+- `NoteForm.clean_text()`: текст не короче 5 символов (пробелы по
+  краям убираются).
+- `NoteForm.clean()`: дата должна входить в период поездки
+  (`trip.includes_day()`); активная заметка не может занять день, на
+  который уже есть активная заметка этой поездки
+  (`Note.objects.blocking(trip, day, exclude_pk=self.instance.pk)`). При
+  редактировании сама заметка из проверки исключается. Черновик на
+  занятый день сохранить можно.
+- Тот же текст ошибки задан в `violation_error_message` ограничения
+  `UniqueConstraint`, поэтому правило работает и в админке; повторное
+  сообщение в форме не выводится.
+- `TripForm`: окончание не раньше начала; при сокращении периода нельзя
+  оставить заметки вне поездки; изображение проверяется `ImageField`
+  (Pillow) и по размеру (не больше 2 МБ); лишние пробелы в названии
+  убираются.
+
+### Обработка запросов
+
+- Создание и редактирование: `GET` – пустая или заполненная форма,
+  `POST` – проверка; объект сохраняется только после `is_valid()`, затем
+  сообщение (`messages.success`) и перенаправление на страницу объекта.
+  При ошибках форма возвращается с введёнными данными.
+- `/notes/create/?trip=1&date=2026-07-15` – начальные значения формы
+  (ссылки «+ Заметка» в карточке поездки и «Написать заметку» на
+  странице свободных дней).
+- Архивирование – только `POST` (`@require_POST`), статус меняется на
+  `archived`, день поездки освобождается.
+- Удаление – страница подтверждения (`GET`) и удаление (`POST`).
+- Все формы с `method="post"` содержат `{% csrf_token %}`; отсутствующие
+  объекты – `get_object_or_404()` (404).
+
+### Загрузка изображений
+
+`Trip.image = ImageField(upload_to="trips/", blank=True)`, миграция
+`0005_trip_image`. Файлы хранятся в `MEDIA_ROOT = BASE_DIR / "media"`
+(каталог в `.gitignore`), адрес `MEDIA_URL = "media/"`; при
+`DEBUG = True` раздаются через `static()` в `travelnotes/urls.py`.
+Фото показывается в карточке поездки, в списке поездок и в форме
+редактирования.
+
+## 12. Запуск
 
 ```text
 python -m venv venv
@@ -428,7 +503,7 @@ python manage.py runserver
 python main.py
 ```
 
-## 12. Проверка
+## 13. Проверка
 
 ```text
 python manage.py check
@@ -439,18 +514,15 @@ flake8 . --extend-exclude=venv
 python manage.py findstatic homepage/img/logo.png
 ```
 
-## 13. Git
+## 14. Git
 
-Коммиты практических работ начинаются с метки `PR1:` … `PR10:`.
-Метки `pr1`, `pr2`, `pr3`, `pr5`, `pr6`, `pr7`, `pr9`, `pr10` указывают на состояние проекта
+Коммиты практических работ начинаются с метки `PR1:` … `PR11:`.
+Метки `pr1`, `pr2`, `pr3`, `pr5`, `pr6`, `pr7`, `pr9`, `pr10`, `pr11` указывают на состояние проекта
 после соответствующей работы.
 
-## 14. План развития
+## 15. План развития
 
-- формы создания и редактирования заметок;
 - регистрация и авторизация пользователей;
-- использование отложенной логики ПР3 (создание и архивирование заметок,
-  поиск, сортировка) в веб-интерфейсе;
 - разработка API;
 - контейнеризация приложения;
 - настройка CI/CD.

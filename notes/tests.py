@@ -6,10 +6,12 @@ from django.core.management import call_command
 from django.db import IntegrityError, connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
 
 from travelers.models import Traveler
 from trips.models import Trip
 
+from .forms import NoteForm
 from .models import Note
 
 
@@ -121,16 +123,28 @@ class NotePagesTests(TestCase):
         self.assertContains(response, "Всего заметок: 3")
         response = self.client.get("/notes/", {"trip": 1, "traveler": 1})
         self.assertContains(response, "Всего заметок: 2")
-        response = self.client.get("/notes/", {"date": "2026-05-03"})
-        self.assertContains(response, "Всего заметок: 1")
+        response = self.client.get(
+            "/notes/", {"date_from": "2026-05-03", "date_to": "2026-07-12"}
+        )
+        self.assertContains(response, "Всего заметок: 2")
 
     def test_wrong_filter_values_do_not_break_page(self):
         response = self.client.get(
-            "/notes/", {"trip": "abc", "date": "31-31-2026", "page": "x"}
+            "/notes/",
+            {"trip": "abc", "date_from": "31-31-2026", "page": "x"},
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Всего заметок: 6")
-        self.assertContains(response, "Неверный формат даты")
+        self.assertContains(response, "Фильтр содержит ошибки")
+        self.assertTrue(response.context["form"].has_error("date_from"))
+        self.assertTrue(response.context["form"].has_error("trip"))
+
+    def test_period_start_after_end_is_error(self):
+        response = self.client.get(
+            "/notes/", {"date_from": "2026-08-01", "date_to": "2026-07-01"}
+        )
+        self.assertContains(response, "не может быть позже")
+        self.assertContains(response, "Всего заметок: 6")
 
     def test_search_in_text(self):
         response = self.client.get("/notes/", {"q": "байкале"})
@@ -246,3 +260,120 @@ class AdminTests(TestCase):
         self.assertEqual(
             Note.objects.get(pk=7).status, Note.Status.ARCHIVED
         )
+
+
+class NoteFormTests(TestCase):
+    fixtures = ["travelnotes"]
+
+    def make(self, instance=None, **changes):
+        data = {
+            "trip": 1,
+            "traveler": 2,
+            "note_date": "2026-07-15",
+            "text": "Тропа вдоль берега",
+            "status": "active",
+        }
+        data.update(changes)
+        return NoteForm(data, instance=instance)
+
+    def test_valid_form(self):
+        self.assertTrue(self.make().is_valid())
+
+    def test_date_outside_trip(self):
+        form = self.make(note_date="2026-08-01")
+        self.assertFalse(form.is_valid())
+        self.assertIn("note_date", form.errors)
+
+    def test_busy_day_is_rejected_once(self):
+        form = self.make(note_date="2026-07-12")
+        self.assertFalse(form.is_valid())
+        self.assertEqual(len(form.non_field_errors()), 1)
+        self.assertIn("уже есть активная заметка", form.non_field_errors()[0])
+
+    def test_draft_on_busy_day_is_allowed(self):
+        self.assertTrue(
+            self.make(note_date="2026-07-12", status="draft").is_valid()
+        )
+
+    def test_edit_does_not_conflict_with_itself(self):
+        note = Note.objects.get(pk=1)
+        form = self.make(
+            instance=note, traveler=1, note_date="2026-07-12",
+            text="Новый текст заметки",
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+
+    def test_short_text_and_missing_fields(self):
+        form = NoteForm({"text": "ок"})
+        self.assertFalse(form.is_valid())
+        for field in ("trip", "traveler", "note_date", "text"):
+            self.assertIn(field, form.errors)
+
+
+class NoteCrudViewsTests(TestCase):
+    fixtures = ["travelnotes"]
+
+    def test_create_get_shows_form_with_csrf(self):
+        response = self.client.get(
+            "/notes/create/", {"trip": 1, "date": "2026-07-15"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "notes/note_form.html")
+        self.assertContains(response, "csrfmiddlewaretoken")
+        self.assertEqual(response.context["form"].initial["trip"], 1)
+
+    def test_create_post_saves_and_redirects(self):
+        response = self.client.post("/notes/create/", {
+            "trip": 1, "traveler": 2, "note_date": "2026-07-15",
+            "text": "Тропа вдоль берега", "status": "active",
+        })
+        note = Note.objects.latest("id")
+        self.assertRedirects(response, f"/notes/{note.pk}/")
+        self.assertEqual(note.text, "Тропа вдоль берега")
+
+    def test_invalid_post_does_not_save(self):
+        response = self.client.post("/notes/create/", {
+            "trip": 1, "traveler": 2, "note_date": "2026-07-12",
+            "text": "Ещё одна", "status": "active",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "уже есть активная заметка")
+        self.assertEqual(Note.objects.count(), 7)
+
+    def test_edit_note(self):
+        response = self.client.post("/notes/1/edit/", {
+            "trip": 1, "traveler": 1, "note_date": "2026-07-12",
+            "text": "Исправленный текст", "status": "active",
+        })
+        self.assertRedirects(response, "/notes/1/")
+        self.assertEqual(Note.objects.get(pk=1).text, "Исправленный текст")
+
+    def test_archive_requires_post_and_frees_day(self):
+        self.assertEqual(self.client.get("/notes/1/archive/").status_code,
+                         405)
+        response = self.client.post("/notes/1/archive/", follow=True)
+        self.assertContains(response, "перенесена в архив")
+        self.assertEqual(Note.objects.get(pk=1).status, "archived")
+        response = self.client.get(
+            "/trips/available/", {"date": "2026-07-12"}
+        )
+        self.assertContains(response, "Байкал")
+
+    def test_delete_with_confirmation(self):
+        response = self.client.get("/notes/7/delete/")
+        self.assertContains(response, "Удалить заметку №7?")
+        response = self.client.post("/notes/7/delete/")
+        self.assertRedirects(response, reverse("notes:list"))
+        self.assertFalse(Note.objects.filter(pk=7).exists())
+
+    def test_missing_note_pages_return_404(self):
+        for url in ("/notes/999/edit/", "/notes/999/delete/"):
+            self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(
+            self.client.post("/notes/999/archive/").status_code, 404
+        )
+
+    def test_csrf_is_enforced(self):
+        client = self.client_class(enforce_csrf_checks=True)
+        response = client.post("/notes/1/archive/")
+        self.assertEqual(response.status_code, 403)
