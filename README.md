@@ -602,7 +602,10 @@ python manage.py load_pr7_data
 - собственное разрешение модели заметки – `notes.view_all_notes`
   («Может просматривать заметки всех путешественников»);
 - в шаблонах: `user.is_authenticated`, `user.is_staff` (ссылка
-  «Админка»), `perms.trips.add_trip`, `perms.notes.view_all_notes`.
+  «Админка»), `perms.trips.add_trip`, `perms.notes.view_all_notes`;
+  собственный контекстный процессор `site_summary` добавляет
+  `can_manage_trips` – по нему в навигации показывается ссылка
+  «+ Поездка».
 
 Группы создаёт команда `python manage.py setup_groups`:
 

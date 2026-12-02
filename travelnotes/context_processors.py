@@ -4,10 +4,12 @@ from trips.models import Trip
 
 
 def site_summary(request):
-    """Счётчики для навигации.
+    """Счётчики и признаки для навигации.
 
     Число активных заметок считается по тем заметкам, которые
     пользователь может открыть: свои, а у модератора - все.
+    can_manage_trips - может ли пользователь добавлять поездки
+    (разрешение trips.add_trip, группа «Организаторы поездок»).
     """
     user = request.user
     if user.is_authenticated:
@@ -17,4 +19,5 @@ def site_summary(request):
     return {
         "nav_trips_count": Trip.objects.count(),
         "nav_active_notes_count": active_notes,
+        "can_manage_trips": user.has_perm("trips.add_trip"),
     }

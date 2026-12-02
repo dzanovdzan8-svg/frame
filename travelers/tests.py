@@ -355,12 +355,18 @@ class TripPermissionTests(TestCase):
                 self.assertTemplateUsed(response, "403.html")
         response = self.client.get("/trips/")
         self.assertNotContains(response, "+ Новая поездка")
+        self.assertFalse(response.context["can_manage_trips"])
+        self.assertNotContains(response, 'href="/trips/create/"')
 
     def test_organizer_can_create(self):
         organizer = make_organizer()
         self.assertTrue(organizer.has_perm("trips.add_trip"))
         self.assertFalse(organizer.has_perm("trips.delete_trip"))
         self.client.force_login(organizer)
+        # переменная собственного контекстного процессора
+        response = self.client.get("/")
+        self.assertTrue(response.context["can_manage_trips"])
+        self.assertContains(response, 'href="/trips/create/"')
         self.assertEqual(self.client.get("/trips/create/").status_code, 200)
         response = self.client.get("/trips/")
         self.assertContains(response, "+ Новая поездка")
