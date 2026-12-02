@@ -1,13 +1,5 @@
 {% extends "base.html" %}
 
-{% block title %}
-    {% if note %}
-        Заметка №{{ note.id }} – Путевые заметки
-    {% else %}
-        Заметка не найдена – Путевые заметки
-    {% endif %}
-{% endblock %}
-
 {% block content %}
     {% if note %}
         <div class="card">

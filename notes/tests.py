@@ -131,7 +131,7 @@ class NotePagesTests(TestCase):
     def test_wrong_filter_values_do_not_break_page(self):
         response = self.client.get(
             "/notes/",
-            {"trip": "abc", "date_from": "31-31-2026", "page": "x"},
+            {"trip": "abc", "date_from": "31-31-2026"},
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Всего заметок: 6")
@@ -377,3 +377,82 @@ class NoteCrudViewsTests(TestCase):
         client = self.client_class(enforce_csrf_checks=True)
         response = client.post("/notes/1/archive/")
         self.assertEqual(response.status_code, 403)
+
+
+class ClassBasedViewsTests(TestCase):
+    """ПР13: представления на основе классов и примесь DataMixin."""
+
+    fixtures = ["travelnotes"]
+
+    def test_pages_use_class_based_views(self):
+        from django.views.generic import (
+            CreateView, DetailView, ListView, TemplateView, UpdateView,
+        )
+        from homepage.views import IndexView
+        from travelnotes.utils import DataMixin
+
+        from . import views
+
+        expected = {
+            IndexView: TemplateView,
+            views.NoteListView: ListView,
+            views.NoteDetailView: DetailView,
+            views.NoteCreateView: CreateView,
+            views.NoteUpdateView: UpdateView,
+            views.StatisticsView: TemplateView,
+        }
+        for view, base in expected.items():
+            with self.subTest(view=view.__name__):
+                self.assertTrue(issubclass(view, base))
+                self.assertTrue(issubclass(view, DataMixin))
+                # примесь стоит первой в списке родителей
+                self.assertIs(view.__mro__[1], DataMixin)
+
+    def test_titles_come_from_mixin(self):
+        pages = {
+            "/": "<title>Главная – Путевые заметки</title>",
+            "/notes/": "<title>Заметки – Путевые заметки</title>",
+            "/notes/1/": "<title>Заметка №1 – Путевые заметки</title>",
+            "/notes/create/": "<title>Новая заметка – Путевые заметки</title>",
+            "/notes/1/edit/":
+                "<title>Изменение заметки №1 – Путевые заметки</title>",
+            "/notes/statistics/":
+                "<title>Статистика – Путевые заметки</title>",
+        }
+        for url, title in pages.items():
+            with self.subTest(url=url):
+                self.assertContains(self.client.get(url), title, html=False)
+
+    def test_list_view_pagination_context(self):
+        response = self.client.get("/notes/", {"status": "all"})
+        self.assertTrue(response.context["is_paginated"])
+        self.assertEqual(response.context["paginator"].num_pages, 2)
+        self.assertEqual(response.context["page_obj"].number, 1)
+        self.assertEqual(response.context["active_count"], 6)
+        self.assertContains(response, "Активных заметок в дневнике: 6")
+
+    def test_wrong_page_number_returns_404(self):
+        for page in ("x", "99"):
+            with self.subTest(page=page):
+                response = self.client.get("/notes/", {"page": page})
+                self.assertEqual(response.status_code, 404)
+
+    def test_empty_filter_result_is_allowed(self):
+        response = self.client.get("/notes/", {"q": "нет такого текста"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Заметки не найдены.")
+
+    def test_update_view_keeps_form_errors_and_data(self):
+        response = self.client.post("/notes/1/edit/", {
+            "trip": 1,
+            "traveler": 1,
+            "note_date": "2026-07-13",
+            "text": "Пытаюсь занять чужой день",
+            "status": "active",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "уже есть активная заметка")
+        self.assertContains(response, "Пытаюсь занять чужой день")
+        self.assertEqual(
+            Note.objects.get(pk=1).note_date, date(2026, 7, 12)
+        )

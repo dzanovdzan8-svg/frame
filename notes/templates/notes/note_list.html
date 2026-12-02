@@ -1,9 +1,5 @@
 {% extends "base.html" %}
 
-{% block title %}
-    Заметки – Путевые заметки
-{% endblock %}
-
 {% block content %}
     <div class="d-flex justify-content-between align-items-center">
         <h1>Заметки</h1>
@@ -49,7 +45,10 @@
         <p class="text-danger">Фильтр содержит ошибки и не применён.</p>
     {% endif %}
 
-    <p>Всего заметок: {{ total }}</p>
+    <p>
+        Всего заметок: {{ total }}.
+        <span class="text-muted">Активных заметок в дневнике: {{ active_count }}.</span>
+    </p>
 
     <ul class="list-group">
         {% for note in notes %}

@@ -5,11 +5,17 @@ from . import views
 app_name = "notes"
 
 urlpatterns = [
-    path("", views.notes, name="list"),
-    path("create/", views.note_create, name="create"),
-    path("statistics/", views.statistics, name="statistics"),
-    path("<int:note_id>/", views.note_detail, name="detail"),
-    path("<int:note_id>/edit/", views.note_edit, name="edit"),
+    path("", views.NoteListView.as_view(), name="list"),
+    path("create/", views.NoteCreateView.as_view(), name="create"),
+    path("statistics/", views.StatisticsView.as_view(), name="statistics"),
+    path("<int:note_id>/", views.NoteDetailView.as_view(), name="detail"),
+    path(
+        "<int:note_id>/edit/", views.NoteUpdateView.as_view(), name="edit"
+    ),
     path("<int:note_id>/archive/", views.note_archive, name="archive"),
-    path("<int:note_id>/delete/", views.note_delete, name="delete"),
+    path(
+        "<int:note_id>/delete/",
+        views.NoteDeleteView.as_view(),
+        name="delete",
+    ),
 ]
