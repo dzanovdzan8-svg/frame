@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block content %}
+    <h1>Профиль</h1>
+
+    <div class="card col-lg-8">
+        <div class="card-body">
+            <p class="card-text"><strong>Логин:</strong> {{ traveler.username }}</p>
+            <p class="card-text"><strong>Имя:</strong> {{ traveler.name }}</p>
+            <p class="card-text"><strong>Почта:</strong> {{ traveler.email }}</p>
+            <p class="card-text">
+                <strong>Дата регистрации:</strong> {{ traveler.date_joined|date:"d.m.Y" }}
+            </p>
+            <p class="card-text">
+                <strong>Мои заметки:</strong> {{ notes_total }}
+                (активных – {{ active_total }})
+            </p>
+            {% if traveler.groups.all %}
+                <p class="card-text">
+                    <strong>Группы:</strong>
+                    {% for group in traveler.groups.all %}
+                        <span class="badge bg-info text-dark">{{ group.name }}</span>
+                    {% endfor %}
+                </p>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="d-flex gap-2 mt-3">
+        <a href="{% url 'travelers:profile_edit' %}" class="btn btn-primary">Изменить профиль</a>
+        <a href="{% url 'travelers:password_change' %}" class="btn btn-outline-secondary">Сменить пароль</a>
+        <a href="{% url 'notes:list' %}" class="btn btn-outline-secondary">Мои заметки</a>
+    </div>
+{% endblock %}

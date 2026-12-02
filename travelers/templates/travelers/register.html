@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block content %}
+    <h1>Регистрация</h1>
+
+    <form method="post" class="col-lg-6" novalidate>
+        {% csrf_token %}
+        {% include "includes/form_fields.html" %}
+        <button type="submit" class="btn btn-primary">Зарегистрироваться</button>
+    </form>
+
+    <p class="mt-3">
+        Уже зарегистрированы? <a href="{% url 'travelers:login' %}">Войдите</a>.
+    </p>
+{% endblock %}

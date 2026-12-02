@@ -13,6 +13,7 @@ urlpatterns = [
     path("", include("homepage.urls")),
     path("trips/", include("trips.urls")),
     path("notes/", include("notes.urls")),
+    path("auth/", include("travelers.urls")),
 ]
 
 if settings.DEBUG:
