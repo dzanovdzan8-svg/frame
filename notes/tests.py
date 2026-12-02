@@ -9,6 +9,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from travelers.models import Traveler
+from travelnotes.testing import fixture_user, make_moderator, make_user
 from trips.models import Trip
 
 from .forms import NoteForm
@@ -97,7 +98,12 @@ class LoadPr7DataTests(TestCase):
 
 
 class NotePagesTests(TestCase):
+    """Список и карточки глазами модератора, который видит все заметки."""
+
     fixtures = ["travelnotes"]
+
+    def setUp(self):
+        self.client.force_login(make_moderator())
 
     def test_active_notes_by_default(self):
         response = self.client.get("/notes/")
@@ -193,6 +199,7 @@ class NotePagesTests(TestCase):
 
 class EmptyNotesTests(TestCase):
     def test_empty_database_does_not_break_pages(self):
+        self.client.force_login(make_user("newbie"))
         response = self.client.get("/notes/")
         self.assertContains(response, "Заметки не найдены.")
         response = self.client.get("/notes/statistics/")
@@ -268,7 +275,6 @@ class NoteFormTests(TestCase):
     def make(self, instance=None, **changes):
         data = {
             "trip": 1,
-            "traveler": 2,
             "note_date": "2026-07-15",
             "text": "Тропа вдоль берега",
             "status": "active",
@@ -298,7 +304,7 @@ class NoteFormTests(TestCase):
     def test_edit_does_not_conflict_with_itself(self):
         note = Note.objects.get(pk=1)
         form = self.make(
-            instance=note, traveler=1, note_date="2026-07-12",
+            instance=note, note_date="2026-07-12",
             text="Новый текст заметки",
         )
         self.assertTrue(form.is_valid(), form.errors)
@@ -306,12 +312,19 @@ class NoteFormTests(TestCase):
     def test_short_text_and_missing_fields(self):
         form = NoteForm({"text": "ок"})
         self.assertFalse(form.is_valid())
-        for field in ("trip", "traveler", "note_date", "text"):
+        self.assertNotIn("traveler", form.fields)
+        for field in ("trip", "note_date", "text"):
             self.assertIn(field, form.errors)
 
 
 class NoteCrudViewsTests(TestCase):
+    """Создание и изменение своих заметок (вход под Анной)."""
+
     fixtures = ["travelnotes"]
+
+    def setUp(self):
+        self.anna = fixture_user(1)
+        self.client.force_login(self.anna)
 
     def test_create_get_shows_form_with_csrf(self):
         response = self.client.get(
@@ -330,6 +343,8 @@ class NoteCrudViewsTests(TestCase):
         note = Note.objects.latest("id")
         self.assertRedirects(response, f"/notes/{note.pk}/")
         self.assertEqual(note.text, "Тропа вдоль берега")
+        # автор - текущий пользователь, подставить чужой id нельзя
+        self.assertEqual(note.traveler, self.anna)
 
     def test_invalid_post_does_not_save(self):
         response = self.client.post("/notes/create/", {
@@ -384,6 +399,9 @@ class ClassBasedViewsTests(TestCase):
 
     fixtures = ["travelnotes"]
 
+    def setUp(self):
+        self.client.force_login(fixture_user(1))
+
     def test_pages_use_class_based_views(self):
         from django.views.generic import (
             CreateView, DetailView, ListView, TemplateView, UpdateView,
@@ -405,13 +423,18 @@ class ClassBasedViewsTests(TestCase):
             with self.subTest(view=view.__name__):
                 self.assertTrue(issubclass(view, base))
                 self.assertTrue(issubclass(view, DataMixin))
-                # примесь стоит первой в списке родителей
-                self.assertIs(view.__mro__[1], DataMixin)
+                # примесь стоит раньше базового класса Django, поэтому
+                # её get_context_data() вызывается первой (перед ней
+                # могут стоять только примеси доступа из ПР14)
+                mro = view.__mro__
+                self.assertLess(mro.index(DataMixin), mro.index(base))
 
     def test_titles_come_from_mixin(self):
         pages = {
             "/": "<title>Главная – Путевые заметки</title>",
             "/notes/": "<title>Заметки – Путевые заметки</title>",
+            "/auth/register/": "<title>Регистрация – Путевые заметки</title>",
+            "/auth/profile/": "<title>Профиль – Путевые заметки</title>",
             "/notes/1/": "<title>Заметка №1 – Путевые заметки</title>",
             "/notes/create/": "<title>Новая заметка – Путевые заметки</title>",
             "/notes/1/edit/":
@@ -424,12 +447,13 @@ class ClassBasedViewsTests(TestCase):
                 self.assertContains(self.client.get(url), title, html=False)
 
     def test_list_view_pagination_context(self):
+        self.client.force_login(make_moderator())
         response = self.client.get("/notes/", {"status": "all"})
         self.assertTrue(response.context["is_paginated"])
         self.assertEqual(response.context["paginator"].num_pages, 2)
         self.assertEqual(response.context["page_obj"].number, 1)
         self.assertEqual(response.context["active_count"], 6)
-        self.assertContains(response, "Активных заметок в дневнике: 6")
+        self.assertContains(response, "Активных: 6")
 
     def test_wrong_page_number_returns_404(self):
         for page in ("x", "99"):

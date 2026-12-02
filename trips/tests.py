@@ -9,6 +9,7 @@ from django.test import TestCase, override_settings
 from PIL import Image
 
 from notes.models import Note
+from travelnotes.testing import fixture_user, make_organizer
 
 from .models import Trip
 
@@ -109,11 +110,23 @@ class TripPagesTests(TestCase):
         self.assertContains(response, "Поездки не найдены.")
 
     def test_trip_detail_with_notes(self):
+        # Анна видит ссылки на свои 2 заметки, день Ивана - без текста
+        self.client.force_login(fixture_user(1))
         response = self.client.get(BAIKAL_URL)
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, "trips/trip_detail.html")
-        self.assertContains(response, "Заметки поездки (3)")
+        self.assertContains(response, "Мои заметки поездки")
+        self.assertEqual(len(response.context["trip_notes"]), 2)
         self.assertContains(response, "Анна Смирнова")
+        self.assertEqual(
+            list(response.context["other_busy_days"]), [date(2026, 7, 13)]
+        )
+
+    def test_trip_detail_for_guest(self):
+        response = self.client.get(BAIKAL_URL)
+        self.assertEqual(len(response.context["trip_notes"]), 0)
+        self.assertContains(response, "Войдите, чтобы добавить заметку")
+        self.assertNotContains(response, "Изменить поездку")
 
     def test_missing_trip_returns_404(self):
         response = self.client.get("/trips/net-takoi-poezdki/")
@@ -193,6 +206,7 @@ class TripFormViewsTests(TestCase):
         override = override_settings(MEDIA_ROOT=media)
         override.enable()
         self.addCleanup(override.disable)
+        self.client.force_login(make_organizer())
 
     def test_create_trip_with_image(self):
         response = self.client.post("/trips/create/", {
@@ -255,6 +269,9 @@ class TripClassBasedViewsTests(TestCase):
     """ПР13: страницы поездок на классовых представлениях."""
 
     fixtures = ["travelnotes"]
+
+    def setUp(self):
+        self.client.force_login(make_organizer())
 
     def test_views_are_class_based(self):
         from django.views.generic import (

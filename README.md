@@ -15,7 +15,9 @@
 SQL-запросов (ПР10); заметки и поездки создаются и редактируются через
 веб-формы Django, к поездке можно загрузить фотографию (ПР11);
 страницы переведены на представления на основе классов с общей примесью
-`DataMixin` (ПР13).
+`DataMixin` (ПР13); путешественники стали пользователями сайта:
+регистрация, вход, восстановление пароля и разграничение доступа к
+заметкам (ПР14).
 
 **Целевая аудитория:** путешественники, любители походов, travel-блогеры.
 
@@ -135,10 +137,16 @@ travel_notes/
 │   ├── urls.py
 │   └── views.py
 │
-├── travelers/
+├── travelers/               # пользователи сайта (ПР14)
+│   ├── management/commands/
+│   │   └── setup_groups.py  # группы и права
 │   ├── migrations/
-│   ├── admin.py             # TravelerAdmin + заметки автора (inline)
-│   └── models.py            # модель Traveler
+│   ├── templates/travelers/ # вход, регистрация, профиль, пароли, письмо
+│   ├── admin.py             # TravelerAdmin на основе UserAdmin
+│   ├── forms.py             # LoginForm, RegisterForm, ProfileForm
+│   ├── models.py            # Traveler(AbstractUser)
+│   ├── urls.py
+│   └── views.py
 │
 ├── notes/
 │   ├── management/commands/
@@ -183,6 +191,11 @@ travel_notes/
 | `/notes/<int:note_id>/delete/` | `notes:delete` | `NoteDeleteView` (DeleteView) | `notes/note_confirm_delete.html` |
 | `/notes/statistics/` | `notes:statistics` | `StatisticsView` (TemplateView) | `notes/statistics.html` |
 | `/notes/<int:note_id>/` | `notes:detail` | `NoteDetailView` (DetailView) | `notes/note_detail.html` |
+| `/auth/login/`, `/auth/logout/` (POST) | `travelers:login`, `travelers:logout` | `LoginView`, `LogoutView` | `travelers/login.html` |
+| `/auth/register/`, `/auth/register/done/` | `travelers:register`, `travelers:register_done` | `RegisterView` (CreateView), `RegisterDoneView` | `travelers/register.html`, `register_done.html` |
+| `/auth/profile/`, `/auth/profile/edit/` | `travelers:profile`, `travelers:profile_edit` | `ProfileView` (DetailView), `ProfileUpdateView` (UpdateView) | `travelers/profile.html`, `profile_form.html` |
+| `/auth/password/change/` … `/change/done/` | `travelers:password_change`, `…_done` | `PasswordChangeView`, `PasswordChangeDoneView` | `travelers/password_change_*.html` |
+| `/auth/password/reset/` … `/reset/complete/` | `travelers:password_reset`, `…_done`, `…_confirm`, `…_complete` | `PasswordReset*View` | `travelers/password_reset_*.html` |
 | `/admin/` | – | Django Admin | – |
 
 Если поездка или заметка не найдены, `get_object_or_404()` возвращает
@@ -521,7 +534,9 @@ python manage.py load_pr7_data
 Примесь стоит первой в списке родителей
 (`class NoteListView(DataMixin, ListView)`), поэтому её
 `get_context_data()` вызывается раньше метода базового представления и
-через `super()` получает его контекст.
+через `super()` получает его контекст. В ПР14 перед примесью встают
+только примеси доступа (`LoginRequiredMixin`, `PermissionRequiredMixin`),
+которые проверяют пользователя до формирования страницы.
 
 ### Пагинация
 
@@ -531,7 +546,73 @@ python manage.py load_pr7_data
 сохраняются. Неверный или слишком большой номер страницы (`?page=x`,
 `?page=99`) даёт ответ 404.
 
-## 13. Запуск
+## 13. Пользователи и права доступа (ПР14)
+
+### Модель пользователя
+
+`Traveler` наследуется от `AbstractUser`, в настройках указано
+`AUTH_USER_MODEL = "travelers.Traveler"`. К стандартным полям (логин,
+пароль, имя, фамилия, почта, флаги `is_staff`, `is_active`, группы и
+права) добавлено имя для отображения `name`; почта уникальна.
+Внешний ключ заметки ссылается на `settings.AUTH_USER_MODEL`.
+
+Существующая таблица путешественников не пересоздаётся: миграция
+`travelers/0002_traveler_as_user` добавляет поля пользователя и
+заполняет логины из адресов почты (`anna`, `ivan`). Пароль у перенесённых
+записей непригоден для входа, его задаёт `changepassword` или
+восстановление пароля. Админка показывает пользователей через
+`UserAdmin` с полем `name` и заметками автора.
+
+### Вход, выход, регистрация, пароли
+
+- `LoginView` с формой `LoginForm` (на основе `AuthenticationForm`),
+  `redirect_authenticated_user=True`, параметр `next` сохраняется;
+- `LogoutView` – только POST-запросом (кнопка «Выйти» – форма с CSRF);
+- `RegisterView` – `CreateView` с `RegisterForm` (на основе
+  `UserCreationForm`): логин, имя, почта, пароль и подтверждение;
+  пароль проверяется валидаторами `AUTH_PASSWORD_VALIDATORS` и
+  сохраняется в виде хеша; почта уникальна без учёта регистра;
+- профиль: `ProfileView` и `ProfileUpdateView` (только имя и почта,
+  логин не меняется), объект – всегда `request.user`;
+- смена пароля – `PasswordChangeView`, восстановление –
+  `PasswordResetView` → письмо со ссылкой → `PasswordResetConfirmView`.
+  Письма сохраняются в папку `sent_emails/`
+  (`EMAIL_BACKEND = filebased`), шаблон письма –
+  `travelers/emails/password_reset_email.txt`.
+
+`LOGIN_URL = "travelers:login"`, после входа и выхода – главная страница.
+
+### Разграничение доступа
+
+| Страница | Гость | Путешественник | Модератор заметок | Организатор поездок |
+|----------|-------|----------------|-------------------|---------------------|
+| поездки, статистика, свободные дни | да | да | да | да |
+| список и карточка заметок | вход | только свои | все (просмотр) | только свои |
+| создание заметки | вход | да, автор – он сам | да | да |
+| изменение, архив, удаление заметки | вход | только свои, чужие – 404 | только свои | только свои |
+| создание и изменение поездки | вход | 403 | 403 | да |
+
+- заметки: `LoginRequiredMixin`, `@login_required`; выборка
+  ограничивается методами `Note.objects.visible_to(user)` и
+  `owned_by(user)`, поэтому чужая заметка отвечает 404;
+- поле «Автор» убрано из `NoteForm`, автор подставляется в
+  `NoteCreateView.form_valid()` (`form.instance.traveler = request.user`);
+- поездки: `PermissionRequiredMixin` с `trips.add_trip` и
+  `trips.change_trip`; отказ оформляет шаблон `templates/403.html`;
+- собственное разрешение модели заметки – `notes.view_all_notes`
+  («Может просматривать заметки всех путешественников»);
+- в шаблонах: `user.is_authenticated`, `user.is_staff` (ссылка
+  «Админка»), `perms.trips.add_trip`, `perms.notes.view_all_notes`.
+
+Группы создаёт команда `python manage.py setup_groups`:
+
+- «Организаторы поездок» – `add_trip`, `change_trip`, `view_trip`;
+- «Модераторы заметок» – `view_note`, `view_all_notes`.
+
+Пользователь включается в группу в админке
+(Путешественники → пользователь → Группы).
+
+## 14. Запуск
 
 ```text
 python -m venv venv
@@ -539,9 +620,16 @@ venv\Scripts\activate          # Windows; Linux/macOS: source venv/bin/activate
 pip install -r requirements.txt
 python manage.py migrate
 python manage.py load_pr7_data # перенести данные из базы ПР7
+python manage.py setup_groups  # группы и права (ПР14)
+python manage.py changepassword anna
 python manage.py createsuperuser
 python manage.py runserver
 ```
+
+После перехода на собственную модель пользователя (ПР14) база,
+созданная до ПР14, несовместима с журналом админки: удалите
+`db.sqlite3` и выполните команды заново (данные восстановит
+`load_pr7_data` или `loaddata travelnotes`).
 
 Адрес: http://127.0.0.1:8000/
 
@@ -551,26 +639,26 @@ python manage.py runserver
 python main.py
 ```
 
-## 14. Проверка
+## 15. Проверка
 
 ```text
 python manage.py check
 python manage.py showmigrations
 pytest -v                          # консольная модель, хранилище, база ПР7
-python manage.py test              # модели Django, ORM, формы, CBV
+python manage.py test              # модели Django, ORM, формы, CBV, пользователи
 flake8 . --extend-exclude=venv
 python manage.py findstatic homepage/img/logo.png
 ```
 
-## 15. Git
+## 16. Git
 
-Коммиты практических работ начинаются с метки `PR1:` … `PR13:`.
-Метки `pr1`, `pr2`, `pr3`, `pr5`, `pr6`, `pr7`, `pr9`, `pr10`, `pr11`, `pr13` указывают на состояние проекта
+Коммиты практических работ начинаются с метки `PR1:` … `PR14:`.
+Метки `pr1`, `pr2`, `pr3`, `pr5`, `pr6`, `pr7`, `pr9`, `pr10`, `pr11`, `pr13`, `pr14` указывают на состояние проекта
 после соответствующей работы.
 
-## 16. План развития
+## 17. План развития
 
-- регистрация и авторизация пользователей;
+- подтверждение почты при регистрации;
 - разработка API;
 - контейнеризация приложения;
 - настройка CI/CD.

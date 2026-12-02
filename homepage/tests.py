@@ -13,7 +13,7 @@ class HomepageTests(TestCase):
         response = self.client.get("/")
         self.assertContains(response, "Главная – Путевые заметки")
         self.assertContains(response, 'href="/trips/"')
-        self.assertContains(response, 'href="/notes/"')
+        self.assertContains(response, 'href="/auth/login/"')
         self.assertContains(response, 'href="/notes/statistics/"')
 
     def test_static_files_are_linked(self):
