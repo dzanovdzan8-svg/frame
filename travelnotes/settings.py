@@ -147,3 +147,17 @@ LEGACY_DB_PATH = DATA_DIR / "travelnotes.sqlite"
 
 # Фикстуры с данными проекта (python manage.py loaddata travelnotes)
 FIXTURE_DIRS = [BASE_DIR / "fixtures"]
+
+# Пользователи (ПР14): путешественник - пользовательская модель Django
+AUTH_USER_MODEL = "travelers.Traveler"
+
+# Страница входа, куда перенаправляют закрытые страницы
+LOGIN_URL = "travelers:login"
+# Куда перейти после входа и после выхода
+LOGIN_REDIRECT_URL = "homepage:index"
+LOGOUT_REDIRECT_URL = "homepage:index"
+
+# Почта: письма не отправляются, а сохраняются файлами в sent_emails/
+EMAIL_BACKEND = "django.core.mail.backends.filebased.EmailBackend"
+EMAIL_FILE_PATH = BASE_DIR / "sent_emails"
+DEFAULT_FROM_EMAIL = "Путевые заметки <noreply@travelnotes.local>"

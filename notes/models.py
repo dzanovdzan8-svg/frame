@@ -1,7 +1,7 @@
+from django.conf import settings
 from django.db import models
 from django.db.models import Q
 
-from travelers.models import Traveler
 from trips.models import Trip
 
 BUSY_DAY_MESSAGE = (
@@ -25,6 +25,21 @@ class NoteQuerySet(models.QuerySet):
     def with_related(self):
         """Заметки вместе с поездкой и автором одним запросом (JOIN)."""
         return self.select_related("trip", "traveler")
+
+    def visible_to(self, user):
+        """Заметки, которые пользователь может просматривать (ПР14):
+        свои, а при разрешении view_all_notes - все."""
+        if not user.is_authenticated:
+            return self.none()
+        if user.has_perm("notes.view_all_notes"):
+            return self
+        return self.filter(traveler=user)
+
+    def owned_by(self, user):
+        """Заметки, которые пользователь может изменять: только свои."""
+        if not user.is_authenticated:
+            return self.none()
+        return self.filter(traveler=user)
 
     def on_date(self, day):
         return self.filter(note_date=day)
@@ -54,7 +69,7 @@ class Note(models.Model):
         verbose_name="поездка",
     )
     traveler = models.ForeignKey(
-        Traveler,
+        settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name="notes",
         verbose_name="автор",
@@ -74,6 +89,13 @@ class Note(models.Model):
         ordering = ["note_date", "id"]
         verbose_name = "заметка"
         verbose_name_plural = "заметки"
+        # собственное разрешение (ПР14): видеть заметки всех авторов
+        permissions = [
+            (
+                "view_all_notes",
+                "Может просматривать заметки всех путешественников",
+            ),
+        ]
         constraints = [
             # на один день поездки - одна активная заметка
             models.UniqueConstraint(

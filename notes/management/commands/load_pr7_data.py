@@ -7,7 +7,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from notes.models import Note
-from travelers.models import Traveler
+from travelers.models import Traveler, username_from_email
 from trips.models import Trip
 
 
@@ -48,9 +48,21 @@ class Command(BaseCommand):
                     },
                 )
             for row in travelers:
+                data = {"name": row["name"], "email": row["email"]}
+                # новый путешественник получает логин из адреса почты и
+                # пароль, с которым войти нельзя (задаётся changepassword)
+                login = username_from_email(
+                    row["email"],
+                    lambda name: Traveler.objects.filter(
+                        username=name
+                    ).exclude(id=row["id"]).exists(),
+                )
                 Traveler.objects.update_or_create(
                     id=row["id"],
-                    defaults={"name": row["name"], "email": row["email"]},
+                    defaults=data,
+                    create_defaults={
+                        **data, "username": login, "password": "!",
+                    },
                 )
             for row in notes:
                 Note.objects.update_or_create(

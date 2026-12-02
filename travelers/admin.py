@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.contrib.auth.admin import UserAdmin
 from django.db.models import Count
 
 from notes.models import Note
@@ -17,13 +18,33 @@ class NoteInline(admin.TabularInline):
 
 
 @admin.register(Traveler)
-class TravelerAdmin(admin.ModelAdmin):
-    list_display = ("id", "name", "email", "notes_total")
-    list_display_links = ("name",)
-    search_fields = ("name", "email")
+class TravelerAdmin(UserAdmin):
+    """Путешественники - пользователи сайта (стандартный UserAdmin)."""
+
+    list_display = (
+        "id",
+        "username",
+        "name",
+        "email",
+        "notes_total",
+        "is_staff",
+        "is_active",
+    )
+    list_display_links = ("id", "username")
+    list_filter = ("is_staff", "is_superuser", "is_active", "groups")
+    search_fields = ("username", "name", "email")
     ordering = ("name",)
     inlines = (NoteInline,)
     list_per_page = 20
+
+    # к стандартным разделам (логин и пароль, личные данные, права,
+    # важные даты) добавлено имя для отображения
+    fieldsets = UserAdmin.fieldsets + (
+        ("Путевые заметки", {"fields": ("name",)}),
+    )
+    add_fieldsets = UserAdmin.add_fieldsets + (
+        ("Путевые заметки", {"fields": ("name", "email")}),
+    )
 
     def get_queryset(self, request):
         return super().get_queryset(request).annotate(

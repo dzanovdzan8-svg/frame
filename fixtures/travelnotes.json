@@ -8,6 +8,7 @@
     "country": "Россия",
     "start_date": "2026-07-10",
     "end_date": "2026-07-17",
+    "image": "",
     "duration_days": 8
   }
 },
@@ -20,6 +21,7 @@
     "country": "Турция",
     "start_date": "2026-09-04",
     "end_date": "2026-09-06",
+    "image": "",
     "duration_days": 3
   }
 },
@@ -32,6 +34,7 @@
     "country": "Россия",
     "start_date": "2026-05-01",
     "end_date": "2026-05-09",
+    "image": "",
     "duration_days": 9
   }
 },
@@ -39,16 +42,38 @@
   "model": "travelers.traveler",
   "pk": 1,
   "fields": {
+    "password": "!",
+    "last_login": null,
+    "is_superuser": false,
+    "username": "anna",
+    "first_name": "",
+    "last_name": "",
+    "is_staff": false,
+    "is_active": true,
+    "date_joined": "2026-11-17T12:00:00Z",
     "name": "Анна Смирнова",
-    "email": "anna@example.com"
+    "email": "anna@example.com",
+    "groups": [],
+    "user_permissions": []
   }
 },
 {
   "model": "travelers.traveler",
   "pk": 2,
   "fields": {
+    "password": "!",
+    "last_login": null,
+    "is_superuser": false,
+    "username": "ivan",
+    "first_name": "",
+    "last_name": "",
+    "is_staff": false,
+    "is_active": true,
+    "date_joined": "2026-11-17T12:00:00Z",
     "name": "Иван Петров",
-    "email": "ivan@example.com"
+    "email": "ivan@example.com",
+    "groups": [],
+    "user_permissions": []
   }
 },
 {
