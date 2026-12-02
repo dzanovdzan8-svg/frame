@@ -249,3 +249,40 @@ class TripFormViewsTests(TestCase):
     def test_edit_missing_trip_is_404(self):
         response = self.client.get("/trips/net-takoi/edit/")
         self.assertEqual(response.status_code, 404)
+
+
+class TripClassBasedViewsTests(TestCase):
+    """ПР13: страницы поездок на классовых представлениях."""
+
+    fixtures = ["travelnotes"]
+
+    def test_views_are_class_based(self):
+        from django.views.generic import (
+            CreateView, DetailView, ListView, TemplateView, UpdateView,
+        )
+
+        from . import views
+
+        expected = {
+            views.TripListView: ListView,
+            views.TripDetailView: DetailView,
+            views.AvailableTripsView: TemplateView,
+            views.TripCreateView: CreateView,
+            views.TripUpdateView: UpdateView,
+        }
+        for view, base in expected.items():
+            with self.subTest(view=view.__name__):
+                self.assertTrue(issubclass(view, base))
+
+    def test_titles(self):
+        response = self.client.get("/trips/baikal-nedelya-na-beregu/")
+        self.assertContains(
+            response,
+            "<title>Байкал: неделя на берегу – Путевые заметки</title>",
+        )
+        response = self.client.get("/trips/baikal-nedelya-na-beregu/edit/")
+        self.assertContains(
+            response,
+            "<title>Изменение поездки «Байкал: неделя на берегу» – "
+            "Путевые заметки</title>",
+        )

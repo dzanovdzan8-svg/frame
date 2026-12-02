@@ -1,13 +1,5 @@
 {% extends "base.html" %}
 
-{% block title %}
-    {% if trip %}
-        {{ trip.title }} – Путевые заметки
-    {% else %}
-        Поездка не найдена – Путевые заметки
-    {% endif %}
-{% endblock %}
-
 {% block content %}
     {% if trip %}
         <div class="card trip-card">

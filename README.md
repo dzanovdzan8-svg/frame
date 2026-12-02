@@ -13,7 +13,9 @@
 (ПР7), затем описаны моделями Django и получаются через Django ORM
 (ПР9); настроена административная панель, статусы заметок и анализ
 SQL-запросов (ПР10); заметки и поездки создаются и редактируются через
-веб-формы Django, к поездке можно загрузить фотографию (ПР11).
+веб-формы Django, к поездке можно загрузить фотографию (ПР11);
+страницы переведены на представления на основе классов с общей примесью
+`DataMixin` (ПР13).
 
 **Целевая аудитория:** путешественники, любители походов, travel-блогеры.
 
@@ -97,6 +99,7 @@ travel_notes/
 ├── travelnotes/             # настройки и маршрутизация Django
 │   ├── settings.py
 │   ├── forms.py             # BootstrapFormMixin для всех форм
+│   ├── utils.py             # DataMixin для классовых представлений
 │   ├── query_utils.py       # поиск, разбор параметров запроса
 │   ├── slugs.py             # slug из русского названия
 │   ├── context_processors.py
@@ -167,27 +170,28 @@ travel_notes/
 
 | URL | Имя маршрута | View | Шаблон |
 |-----|--------------|------|--------|
-| `/` | `homepage:index` | `index()` | `homepage/index.html` |
-| `/trips/?q=&country=&min_days=&sort=` | `trips:list` | `trips()` | `trips/trip_list.html` |
-| `/trips/create/` | `trips:create` | `trip_create()` | `trips/trip_form.html` |
-| `/trips/<slug:slug>/edit/` | `trips:edit` | `trip_edit()` | `trips/trip_form.html` |
-| `/trips/available/?date=` | `trips:available` | `available_trips()` | `trips/available.html` |
-| `/trips/<slug:slug>/` | `trips:detail` | `trip_detail()` | `trips/trip_detail.html` |
-| `/notes/?status=&q=&date_from=&date_to=&trip=&traveler=&sort=&page=` | `notes:list` | `notes()` | `notes/note_list.html` |
-| `/notes/create/?trip=&date=` | `notes:create` | `note_create()` | `notes/note_form.html` |
-| `/notes/<int:note_id>/edit/` | `notes:edit` | `note_edit()` | `notes/note_form.html` |
+| `/` | `homepage:index` | `IndexView` (TemplateView) | `homepage/index.html` |
+| `/trips/?q=&country=&min_days=&sort=` | `trips:list` | `TripListView` (ListView) | `trips/trip_list.html` |
+| `/trips/create/` | `trips:create` | `TripCreateView` (CreateView) | `trips/trip_form.html` |
+| `/trips/<slug:slug>/edit/` | `trips:edit` | `TripUpdateView` (UpdateView) | `trips/trip_form.html` |
+| `/trips/available/?date=` | `trips:available` | `AvailableTripsView` (TemplateView) | `trips/available.html` |
+| `/trips/<slug:slug>/` | `trips:detail` | `TripDetailView` (DetailView) | `trips/trip_detail.html` |
+| `/notes/?status=&q=&date_from=&date_to=&trip=&traveler=&sort=&page=` | `notes:list` | `NoteListView` (ListView) | `notes/note_list.html` |
+| `/notes/create/?trip=&date=` | `notes:create` | `NoteCreateView` (CreateView) | `notes/note_form.html` |
+| `/notes/<int:note_id>/edit/` | `notes:edit` | `NoteUpdateView` (UpdateView) | `notes/note_form.html` |
 | `/notes/<int:note_id>/archive/` (POST) | `notes:archive` | `note_archive()` | – |
-| `/notes/<int:note_id>/delete/` | `notes:delete` | `note_delete()` | `notes/note_confirm_delete.html` |
-| `/notes/statistics/` | `notes:statistics` | `statistics()` | `notes/statistics.html` |
-| `/notes/<int:note_id>/` | `notes:detail` | `note_detail()` | `notes/note_detail.html` |
+| `/notes/<int:note_id>/delete/` | `notes:delete` | `NoteDeleteView` (DeleteView) | `notes/note_confirm_delete.html` |
+| `/notes/statistics/` | `notes:statistics` | `StatisticsView` (TemplateView) | `notes/statistics.html` |
+| `/notes/<int:note_id>/` | `notes:detail` | `NoteDetailView` (DetailView) | `notes/note_detail.html` |
 | `/admin/` | – | Django Admin | – |
 
 Если поездка или заметка не найдены, `get_object_or_404()` возвращает
 ответ 404, который оформляется шаблоном `templates/404.html`
 (`handler404`).
 
-HTML в Python-коде не формируется: функция `page()` из ПР5 удалена,
-все view-функции используют `render(request, "...html", context)`.
+HTML в Python-коде не формируется. Страницы обрабатываются
+представлениями на основе классов (ПР13); функциями остались только
+перенос заметки в архив (`@require_POST`) и обработчик 404.
 
 ## 6. Django Template Language
 
@@ -483,7 +487,51 @@ python manage.py load_pr7_data
 Фото показывается в карточке поездки, в списке поездок и в форме
 редактирования.
 
-## 12. Запуск
+## 12. Представления на основе классов (ПР13)
+
+| Представление | Базовый класс | Что настроено |
+|---------------|---------------|---------------|
+| `IndexView` | `TemplateView` | `template_name`, заголовок |
+| `NoteListView` | `ListView` | `model`, `template_name`, `context_object_name = "notes"`, `paginate_by = 5`, `allow_empty = True`, `get_queryset()` (фильтры из `NoteFilterForm`, сортировка `NOTE_SORTING`, `values()` + `F()`), `get_context_data()` (форма, статус, общее число и число активных заметок) |
+| `NoteDetailView` | `DetailView` | `pk_url_kwarg = "note_id"`, `get_queryset()` с `select_related()` |
+| `NoteCreateView` | `CreateView` | `form_class = NoteForm`, `get_initial()` из `?trip=&date=`, `form_valid()` – сообщение, `get_success_url()` – карточка заметки |
+| `NoteUpdateView` | `UpdateView` | та же `NoteForm`; проверка занятости дня исключает саму заметку (`exclude_pk=self.instance.pk`) |
+| `NoteDeleteView` | `DeleteView` | страница подтверждения (GET) и удаление (POST) |
+| `StatisticsView` | `TemplateView` | агрегаты в `get_context_data()` |
+| `TripListView` | `ListView` | фильтры, сортировка `TRIP_SORTING`, без пагинации (`paginate_by = None`) |
+| `TripDetailView` | `DetailView` | поиск по `slug`, заметки поездки в контексте |
+| `AvailableTripsView` | `TemplateView` | форма даты и поездки без активной заметки |
+| `TripCreateView`, `TripUpdateView` | `CreateView`, `UpdateView` | `TripForm` с загрузкой фотографии |
+
+Формы и проверки ПР11 (`NoteForm`, `TripForm`) не дублируются: классовые
+представления используют их как `form_class`. При ошибках формы
+`CreateView`/`UpdateView` повторно выводят её с введёнными данными.
+
+### Примесь DataMixin
+
+`travelnotes/utils.py`:
+
+- `title_page` / `get_title_page()` – заголовок страницы; в шаблоне
+  `base.html` он попадает в `<title>` как «Заголовок – Путевые заметки»;
+- `paginate_by = 5` – размер страницы по умолчанию для `ListView`;
+- `extra_context` – общие переменные шаблона (`site_name`);
+- `get_mixin_context(context, **kwargs)` – дополняет контекст заголовком
+  и переданными значениями.
+
+Примесь стоит первой в списке родителей
+(`class NoteListView(DataMixin, ListView)`), поэтому её
+`get_context_data()` вызывается раньше метода базового представления и
+через `super()` получает его контекст.
+
+### Пагинация
+
+`ListView` создаёт `paginator`, `page_obj` и `is_paginated`; ссылки
+строит общий шаблон `includes/pagination.html` тегом
+`{% querystring page=... %}`, поэтому фильтры и сортировка при переходе
+сохраняются. Неверный или слишком большой номер страницы (`?page=x`,
+`?page=99`) даёт ответ 404.
+
+## 13. Запуск
 
 ```text
 python -m venv venv
@@ -503,24 +551,24 @@ python manage.py runserver
 python main.py
 ```
 
-## 13. Проверка
+## 14. Проверка
 
 ```text
 python manage.py check
 python manage.py showmigrations
 pytest -v                          # консольная модель, хранилище, база ПР7
-python manage.py test              # модели Django, ORM, страницы
+python manage.py test              # модели Django, ORM, формы, CBV
 flake8 . --extend-exclude=venv
 python manage.py findstatic homepage/img/logo.png
 ```
 
-## 14. Git
+## 15. Git
 
-Коммиты практических работ начинаются с метки `PR1:` … `PR11:`.
-Метки `pr1`, `pr2`, `pr3`, `pr5`, `pr6`, `pr7`, `pr9`, `pr10`, `pr11` указывают на состояние проекта
+Коммиты практических работ начинаются с метки `PR1:` … `PR13:`.
+Метки `pr1`, `pr2`, `pr3`, `pr5`, `pr6`, `pr7`, `pr9`, `pr10`, `pr11`, `pr13` указывают на состояние проекта
 после соответствующей работы.
 
-## 15. План развития
+## 16. План развития
 
 - регистрация и авторизация пользователей;
 - разработка API;
