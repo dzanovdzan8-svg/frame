@@ -1,21 +1,20 @@
 """Контекстные процессоры: общие данные для всех шаблонов."""
-from django.db.models import Count, Q
-
 from notes.models import Note
 from trips.models import Trip
 
 
 def site_summary(request):
-    """Число поездок и активных заметок для навигации (один запрос)."""
-    summary = Trip.objects.aggregate(
-        trips=Count("id", distinct=True),
-        active_notes=Count(
-            "notes",
-            filter=Q(notes__status=Note.Status.ACTIVE),
-            distinct=True,
-        ),
-    )
+    """Счётчики для навигации.
+
+    Число активных заметок считается по тем заметкам, которые
+    пользователь может открыть: свои, а у модератора - все.
+    """
+    user = request.user
+    if user.is_authenticated:
+        active_notes = Note.objects.visible_to(user).active().count()
+    else:
+        active_notes = 0
     return {
-        "nav_trips_count": summary["trips"],
-        "nav_active_notes_count": summary["active_notes"],
+        "nav_trips_count": Trip.objects.count(),
+        "nav_active_notes_count": active_notes,
     }

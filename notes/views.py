@@ -1,4 +1,6 @@
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Avg, Count, F, Max, Min, Q, Sum
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
@@ -38,8 +40,12 @@ NOTE_SORTING = {
 DEFAULT_SORT = "date"
 
 
-class NoteListView(DataMixin, ListView):
-    """Список заметок с фильтрами, сортировкой и пагинацией."""
+class NoteListView(LoginRequiredMixin, DataMixin, ListView):
+    """Список заметок с фильтрами, сортировкой и пагинацией.
+
+    Обычный путешественник видит только свои заметки, модератор
+    (разрешение notes.view_all_notes) - заметки всех авторов.
+    """
 
     model = Note
     template_name = "notes/note_list.html"
@@ -52,7 +58,12 @@ class NoteListView(DataMixin, ListView):
     def get_queryset(self):
         # форма заполняется GET-параметрами; некорректные значения
         # превращаются в ошибки формы, а не в исключения
-        self.filter_form = NoteFilterForm(self.request.GET or None)
+        self.can_view_all = self.request.user.has_perm(
+            "notes.view_all_notes"
+        )
+        self.filter_form = NoteFilterForm(
+            self.request.GET or None, can_view_all=self.can_view_all
+        )
         filters = (
             self.filter_form.cleaned_data
             if self.filter_form.is_valid() else {}
@@ -60,7 +71,9 @@ class NoteListView(DataMixin, ListView):
         self.status = filters.get("status") or "active"
         sort = filters.get("sort") or DEFAULT_SORT
 
-        notes = Note.objects.filter(STATUSES[self.status][1])
+        notes = Note.objects.visible_to(self.request.user).filter(
+            STATUSES[self.status][1]
+        )
         if filters.get("trip"):
             notes = notes.filter(trip=filters["trip"])
         if filters.get("traveler"):
@@ -99,12 +112,15 @@ class NoteListView(DataMixin, ListView):
             status=self.status,
             statuses=STATUSES,
             total=context["paginator"].count,
-            active_count=Note.objects.active().count(),
+            active_count=Note.objects.visible_to(self.request.user)
+            .active().count(),
+            can_view_all=self.can_view_all,
         )
 
 
-class NoteDetailView(DataMixin, DetailView):
-    """Карточка заметки."""
+class NoteDetailView(LoginRequiredMixin, DataMixin, DetailView):
+    """Карточка заметки. Чужая заметка (без разрешения модератора)
+    не попадает в выборку, поэтому отвечает 404."""
 
     model = Note
     template_name = "notes/note_detail.html"
@@ -112,13 +128,13 @@ class NoteDetailView(DataMixin, DetailView):
 
     def get_queryset(self):
         # поездка и автор приходят одним запросом (JOIN)
-        return Note.objects.with_related()
+        return Note.objects.visible_to(self.request.user).with_related()
 
     def get_title_page(self):
         return f"Заметка №{self.object.pk}"
 
 
-class NoteFormMixin:
+class NoteFormMixin(LoginRequiredMixin):
     """Общие настройки создания и редактирования заметки."""
 
     model = Note
@@ -137,7 +153,7 @@ class NoteFormMixin:
         return reverse("notes:detail", args=[self.object.pk])
 
 
-class NoteCreateView(DataMixin, NoteFormMixin, CreateView):
+class NoteCreateView(NoteFormMixin, DataMixin, CreateView):
     """Новая заметка. Начальные поездку и дату можно передать в адресе:
     /notes/create/?trip=1&date=2026-07-15."""
 
@@ -154,13 +170,22 @@ class NoteCreateView(DataMixin, NoteFormMixin, CreateView):
             initial["note_date"] = note_date
         return initial
 
+    def form_valid(self, form):
+        # автор заметки - всегда текущий пользователь, в форме его нет
+        form.instance.traveler = self.request.user
+        return super().form_valid(form)
 
-class NoteUpdateView(DataMixin, NoteFormMixin, UpdateView):
+
+class NoteUpdateView(NoteFormMixin, DataMixin, UpdateView):
     """Редактирование заметки. Проверка занятости дня в NoteForm
-    исключает саму заметку (exclude_pk=self.instance.pk)."""
+    исключает саму заметку (exclude_pk=self.instance.pk).
+    Изменять можно только свои заметки, для чужих - 404."""
 
     pk_url_kwarg = "note_id"
     success_message = "Заметка №{pk} изменена."
+
+    def get_queryset(self):
+        return Note.objects.owned_by(self.request.user)
 
     def get_title_page(self):
         return f"Изменение заметки №{self.object.pk}"
@@ -169,8 +194,9 @@ class NoteUpdateView(DataMixin, NoteFormMixin, UpdateView):
         return super().get_context_data(is_edit=True, **kwargs)
 
 
-class NoteDeleteView(DataMixin, DeleteView):
-    """Удаление: GET - страница подтверждения, POST - удаление."""
+class NoteDeleteView(LoginRequiredMixin, DataMixin, DeleteView):
+    """Удаление: GET - страница подтверждения, POST - удаление.
+    Удалить можно только свою заметку."""
 
     model = Note
     template_name = "notes/note_confirm_delete.html"
@@ -178,7 +204,7 @@ class NoteDeleteView(DataMixin, DeleteView):
     success_url = reverse_lazy("notes:list")
 
     def get_queryset(self):
-        return Note.objects.with_related()
+        return Note.objects.owned_by(self.request.user).with_related()
 
     def get_title_page(self):
         return f"Удаление заметки №{self.object.pk}"
@@ -190,10 +216,12 @@ class NoteDeleteView(DataMixin, DeleteView):
         return response
 
 
+@login_required
 @require_POST
 def note_archive(request, note_id):
-    """Перенос в архив - изменение статуса, запись остаётся в базе."""
-    note = get_object_or_404(Note, pk=note_id)
+    """Перенос в архив - изменение статуса, запись остаётся в базе.
+    Архивировать можно только свою заметку."""
+    note = get_object_or_404(Note.objects.owned_by(request.user), pk=note_id)
     if note.status == Note.Status.ARCHIVED:
         messages.info(request, "Заметка уже в архиве.")
     else:

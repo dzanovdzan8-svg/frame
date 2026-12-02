@@ -66,6 +66,16 @@ class NoteFilterForm(BootstrapFormMixin, forms.Form):
         required=False,
     )
 
+    def __init__(self, *args, can_view_all=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        # фильтр по автору нужен только модератору, который видит
+        # заметки всех путешественников
+        if not can_view_all:
+            del self.fields["traveler"]
+            self.fields["sort"].choices = [
+                choice for choice in SORT_CHOICES if choice[0] != "author"
+            ]
+
     def clean_q(self):
         return self.cleaned_data["q"].strip()
 
@@ -86,7 +96,8 @@ class NoteForm(BootstrapFormMixin, forms.ModelForm):
     class Meta:
         model = Note
         # пользователь управляет только этими полями
-        fields = ("trip", "traveler", "note_date", "text", "status")
+        # автор не выбирается в форме: им становится текущий пользователь
+        fields = ("trip", "note_date", "text", "status")
         widgets = {
             "note_date": forms.DateInput(
                 attrs={"type": "date"}, format="%Y-%m-%d"

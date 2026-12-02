@@ -25,6 +25,7 @@
                     <strong>Статус:</strong>
                     {% include "notes/includes/note_status.html" %}
                 </p>
+                {% if note.traveler_id == user.pk %}
                 <div class="d-flex gap-2">
                     <a href="{% url 'notes:edit' note.pk %}" class="btn btn-primary">
                         Изменить
@@ -41,6 +42,11 @@
                         Удалить
                     </a>
                 </div>
+                {% else %}
+                    <p class="text-muted mb-0">
+                        Заметка другого путешественника: доступен только просмотр.
+                    </p>
+                {% endif %}
             </div>
         </div>
     {% else %}

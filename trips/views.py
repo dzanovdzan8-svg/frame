@@ -1,6 +1,7 @@
 from datetime import date
 
 from django.contrib import messages
+from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.db.models import Count, Q
 from django.views.generic import (
     CreateView,
@@ -89,10 +90,19 @@ class TripDetailView(DataMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         trip = self.object
+        # ссылки - только на доступные пользователю заметки; дни,
+        # занятые чужими активными заметками, выводятся без текста
+        visible = trip.notes.visible_to(self.request.user)
         return self.get_mixin_context(
             context,
-            trip_notes=trip.notes.select_related("traveler").order_by(
+            trip_notes=visible.select_related("traveler").order_by(
                 "note_date", "id"
+            ),
+            other_busy_days=(
+                trip.notes.active()
+                .exclude(pk__in=visible.values("pk"))
+                .order_by("note_date")
+                .values_list("note_date", flat=True)
             ),
             today_free=not trip.notes.active().on_date(
                 date.today()
@@ -145,12 +155,24 @@ class TripFormMixin:
         return response
 
 
-class TripCreateView(DataMixin, TripFormMixin, CreateView):
+class TripCreateView(
+    PermissionRequiredMixin, DataMixin, TripFormMixin, CreateView
+):
+    """Новая поездка: нужно разрешение trips.add_trip (группа
+    «Организаторы поездок»). Гостя отправляет на вход, пользователя
+    без разрешения - на страницу 403."""
+
+    permission_required = "trips.add_trip"
     title_page = "Новая поездка"
     success_message = "Поездка «{trip}» добавлена."
 
 
-class TripUpdateView(DataMixin, TripFormMixin, UpdateView):
+class TripUpdateView(
+    PermissionRequiredMixin, DataMixin, TripFormMixin, UpdateView
+):
+    """Изменение поездки: нужно разрешение trips.change_trip."""
+
+    permission_required = "trips.change_trip"
     success_message = "Поездка «{trip}» изменена."
 
     def get_title_page(self):

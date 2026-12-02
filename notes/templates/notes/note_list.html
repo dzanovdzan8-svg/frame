@@ -2,7 +2,7 @@
 
 {% block content %}
     <div class="d-flex justify-content-between align-items-center">
-        <h1>Заметки</h1>
+        <h1>{% if can_view_all %}Заметки всех путешественников{% else %}Мои заметки{% endif %}</h1>
         <a href="{% url 'notes:create' %}" class="btn btn-success">+ Новая заметка</a>
     </div>
 
@@ -47,7 +47,7 @@
 
     <p>
         Всего заметок: {{ total }}.
-        <span class="text-muted">Активных заметок в дневнике: {{ active_count }}.</span>
+        <span class="text-muted">Активных: {{ active_count }}.</span>
     </p>
 
     <ul class="list-group">
@@ -55,8 +55,8 @@
             <li class="list-group-item d-flex justify-content-between">
                 <span>
                     <a href="{% url 'notes:detail' note.id %}">Заметка №{{ note.id }}</a>
-                    – {{ note.trip_title }}, {{ note.note_date|date:"d.m.Y" }},
-                    {{ note.traveler_name }}
+                    – {{ note.trip_title }}, {{ note.note_date|date:"d.m.Y" }}{% if can_view_all %},
+                    {{ note.traveler_name }}{% endif %}
                     <br>
                     <small class="text-muted">
                         {{ note.text|truncatechars:60 }}
