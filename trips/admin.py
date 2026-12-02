@@ -38,6 +38,7 @@ class TripAdmin(admin.ModelAdmin):
         "country",
         ("start_date", "end_date"),
         "duration_days",
+        "image",
     )
     inlines = (NoteInline,)
     list_per_page = 20
