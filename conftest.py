@@ -107,6 +107,12 @@ def create_note(trip, traveler, status, note_date=NOTE_DAY, **extra):
 
 
 @pytest.fixture
+def make_note(db):
+    """Фабрика заметок: make_note(trip, traveler, status, note_date=...)."""
+    return create_note
+
+
+@pytest.fixture
 def note(trip, user):
     """Активная заметка пользователя user: занимает день NOTE_DAY."""
     return create_note(trip, user, Note.Status.ACTIVE)
@@ -154,7 +160,11 @@ def another_client(another_user):
 @pytest.fixture
 def travel_data(db):
     """Учебный набор данных проекта из fixtures/travelnotes.json:
-    3 поездки, Анна (pk=1) и Иван (pk=2), 7 заметок (№7 в архиве)."""
+    3 поездки, Анна (pk=1) и Иван (pk=2), 7 заметок (№7 в архиве).
+
+    Записи фикстуры имеют явные pk, поэтому travel_data указывается в
+    параметрах теста раньше фикстур, создающих других пользователей.
+    """
     call_command("loaddata", "travelnotes", verbosity=0)
 
 
