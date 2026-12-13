@@ -33,7 +33,8 @@ SQL-запросов (ПР10); заметки и поездки создаютс
 - Django Forms (`Form`, `ModelForm`), Pillow (`ImageField`);
 - модуль `sqlite3` – только для чтения базы ПР7 при переносе данных;
 - JSON — исходные данные и консольная версия;
-- Git, pytest, flake8.
+- pytest, pytest-django – автоматизированные тесты;
+- Git, flake8.
 
 ## 3. Предметная область
 
@@ -84,7 +85,8 @@ travel_notes/
 ├── main.py                  # консольная версия (ПР3)
 ├── storage.py               # JSON <-> объекты
 ├── utils.py                 # безопасный ввод
-├── pytest.ini
+├── pytest.ini               # настройки pytest и pytest-django
+├── conftest.py              # общие фикстуры тестов (ПР15)
 ├── .flake8
 │
 ├── db/                      # работа с SQLite (ПР7)
@@ -122,6 +124,7 @@ travel_notes/
 │   │   ├── js/main.js
 │   │   └── img/logo.png
 │   ├── templates/homepage/index.html
+│   ├── tests/               # test_views, test_urls
 │   ├── urls.py
 │   └── views.py
 │
@@ -134,6 +137,8 @@ travel_notes/
 │   │   ├── includes/trip_card.html
 │   │   ├── trip_list.html
 │   │   └── trip_detail.html
+│   ├── tests/               # conftest, test_models, test_forms,
+│   │                        # test_views, test_urls
 │   ├── urls.py
 │   └── views.py
 │
@@ -145,6 +150,8 @@ travel_notes/
 │   ├── admin.py             # TravelerAdmin на основе UserAdmin
 │   ├── forms.py             # LoginForm, RegisterForm, ProfileForm
 │   ├── models.py            # Traveler(AbstractUser)
+│   ├── tests/               # test_models, test_forms, test_views,
+│   │                        # test_urls, test_permissions
 │   ├── urls.py
 │   └── views.py
 │
@@ -159,6 +166,9 @@ travel_notes/
 │   │   ├── includes/note_status.html
 │   │   ├── note_list.html
 │   │   └── note_detail.html
+│   ├── tests/               # test_models, test_managers, test_forms,
+│   │                        # test_views, test_urls, test_access,
+│   │                        # test_note_statistics, test_admin
 │   ├── urls.py
 │   └── views.py
 │
@@ -171,7 +181,7 @@ travel_notes/
 │   ├── travelers.json
 │   ├── notes.json
 │   └── travelnotes.sqlite   # база данных SQLite (ПР7)
-└── tests/                   # pytest: модель, хранилище, БД и запросы
+└── tests/                   # консольная модель, хранилище, БД ПР7
 ```
 
 ## 5. Веб-интерфейс
@@ -615,7 +625,89 @@ python manage.py load_pr7_data
 Пользователь включается в группу в админке
 (Путешественники → пользователь → Группы).
 
-## 14. Запуск
+## 14. Автоматизированное тестирование (ПР15)
+
+Все тесты проекта написаны на pytest и запускаются одной командой
+`pytest` из корня проекта. Для Django-приложений используется плагин
+pytest-django: тестовая база создаётся автоматически, рабочая
+`db.sqlite3` не затрагивается, каждый тест выполняется в транзакции,
+которая откатывается после проверки.
+
+### Настройка
+
+`pytest.ini`:
+
+- `DJANGO_SETTINGS_MODULE = travelnotes.settings` – настройки Django;
+- `python_files = test_*.py` – тестовые модули;
+- `testpaths = .` – поиск начинается с корня проекта;
+- `addopts = -v` – подробный вывод;
+- маркер `access` – проверки разграничения доступа
+  (`pytest -m access`).
+
+### Структура
+
+Тесты лежат в каталоге `tests/` каждого приложения и разделены по
+назначению: `test_models.py` – модели, `test_managers.py` – методы
+`NoteQuerySet`, `test_forms.py` – формы, `test_views.py` – страницы,
+`test_urls.py` – маршруты, `test_access.py` и `test_permissions.py` –
+доступ к данным и права, `test_note_statistics.py` – статистика,
+`test_admin.py` – админка. Каталог `tests/` в корне проверяет
+консольную версию и базу ПР7.
+
+### Фикстуры
+
+Корневой `conftest.py`:
+
+| Фикстура | Что создаёт |
+|---|---|
+| `user`, `another_user` | два путешественника с паролем `password` |
+| `moderator`, `organizer` | члены групп из `setup_groups` |
+| `make_user`, `make_note` | фабрики пользователей и заметок |
+| `trip`, `another_trip` | поездки на 2027 год |
+| `note`, `draft_note`, `archived_note` | заметки `user` с тремя статусами на один день |
+| `another_note` | активная заметка `another_user` |
+| `auth_client`, `another_client` | клиенты, авторизованные как `user` и `another_user` |
+| `travel_data`, `anna`, `ivan` | учебные данные `fixtures/travelnotes.json` |
+
+Встроенные фикстуры pytest-django: `db`, `client`, `rf`,
+`admin_client`, `settings`, `mailoutbox`,
+`django_assert_num_queries`.
+
+### Что проверяется
+
+- модели: создание, связи, `__str__`, slug, вычисляемая длительность,
+  ограничение «одна активная заметка на день поездки»;
+- `NoteQuerySet`: `active()`, `drafts()`, `archived()`, `on_date()`,
+  `blocking()`, `visible_to()`, `owned_by()`, `with_related()`;
+- формы: дата вне периода поездки, занятый день, черновик и архивная
+  заметка не занимают день, редактирование не конфликтует с самой
+  заметкой, регистрация, профиль;
+- страницы: статусы ответов, шаблоны, контекст, 404, пагинация,
+  фильтры, число SQL-запросов;
+- пользователи: хеширование пароля, регистрация, вход, выход
+  (только POST), профиль, смена и восстановление пароля;
+- доступ: гость направляется на страницу входа, чужая заметка
+  отвечает 404 и не изменяется, права организатора и модератора.
+
+### Запуск
+
+```text
+pytest                                    # все тесты
+pytest notes/tests/                       # одно приложение
+pytest notes/tests/test_forms.py          # один модуль
+pytest -k "foreign"                       # тесты по части имени
+pytest -m access                          # только проверки доступа
+pytest --collect-only -q                  # список тестов без запуска
+pytest -x --tb=short                      # остановка на первой ошибке
+pytest --lf                               # только упавшие в прошлый раз
+```
+
+Найденная тестами ошибка: блок «Последние заметки» на странице
+статистики показывал ссылки на чужие заметки (и гостю тоже), хотя их
+карточки отвечают 404. Теперь блок строится через
+`Note.objects.visible_to(user)`.
+
+## 15. Запуск
 
 ```text
 python -m venv venv
@@ -642,24 +734,24 @@ python manage.py runserver
 python main.py
 ```
 
-## 15. Проверка
+## 16. Проверка
 
 ```text
 python manage.py check
 python manage.py showmigrations
-pytest -v                          # консольная модель, хранилище, база ПР7
-python manage.py test              # модели Django, ORM, формы, CBV, пользователи
+python manage.py makemigrations --check --dry-run
+pytest -v                          # все автоматизированные тесты
 flake8 . --extend-exclude=venv
 python manage.py findstatic homepage/img/logo.png
 ```
 
-## 16. Git
+## 17. Git
 
-Коммиты практических работ начинаются с метки `PR1:` … `PR14:`.
-Метки `pr1`, `pr2`, `pr3`, `pr5`, `pr6`, `pr7`, `pr9`, `pr10`, `pr11`, `pr13`, `pr14` указывают на состояние проекта
+Коммиты практических работ начинаются с метки `PR1:` … `PR15:`.
+Метки `pr1`, `pr2`, `pr3`, `pr5`, `pr6`, `pr7`, `pr9`, `pr10`, `pr11`, `pr13`, `pr14`, `pr15` указывают на состояние проекта
 после соответствующей работы.
 
-## 17. План развития
+## 18. План развития
 
 - подтверждение почты при регистрации;
 - разработка API;
