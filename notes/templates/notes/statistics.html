@@ -74,7 +74,14 @@
                 – {{ item.trip.title }}
             </li>
         {% empty %}
-            <li class="list-group-item">Заметок пока нет.</li>
+            <li class="list-group-item">
+                {% if user.is_authenticated %}
+                    Заметок пока нет.
+                {% else %}
+                    <a href="{% url 'travelers:login' %}">Войдите</a>,
+                    чтобы видеть свои последние заметки.
+                {% endif %}
+            </li>
         {% endfor %}
     </ul>
 {% endblock %}

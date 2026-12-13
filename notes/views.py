@@ -235,7 +235,10 @@ def note_archive(request, note_id):
 
 
 class StatisticsView(DataMixin, TemplateView):
-    """Статистика по поездкам, авторам и статусам заметок."""
+    """Статистика по поездкам, авторам и статусам заметок.
+
+    Счётчики доступны всем, список последних заметок - только из
+    заметок, видимых пользователю (у гостя он пуст)."""
 
     template_name = "notes/statistics.html"
     title_page = "Статистика"
@@ -282,8 +285,11 @@ class StatisticsView(DataMixin, TemplateView):
             traveler_stats=traveler_stats,
             country_stats=country_stats,
             busy_trips=trip_stats.filter(notes_count__gt=1),
+            # ссылки ведут на карточки заметок, поэтому в блок попадают
+            # только заметки, которые пользователь может открыть
             latest_notes=(
-                Note.objects.active()
+                Note.objects.visible_to(self.request.user)
+                .active()
                 .select_related("trip")
                 .order_by("-note_date", "-id")[:3]
             ),
