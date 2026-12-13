@@ -74,6 +74,7 @@ def test_edit_cannot_leave_notes_outside_period(trip, user, make_note):
 @pytest.mark.parametrize(
     "value, valid",
     [("2027-06-03", True), ("", False), ("не дата", False)],
+    ids=["date", "empty", "text"],
 )
 def test_available_date_form(value, valid):
     assert AvailableDateForm({"date": value}).is_valid() is valid

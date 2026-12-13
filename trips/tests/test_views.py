@@ -136,7 +136,9 @@ def test_archived_note_frees_the_day(client, note):
     assertContains(response, "Карелия")
 
 
-@pytest.mark.parametrize("value", ["не дата", "2026-07-12' OR '1'='1"])
+@pytest.mark.parametrize(
+    "value", ["не дата", "2026-07-12' OR '1'='1"], ids=["text", "sql"]
+)
 def test_invalid_date_is_safe(client, trip, value):
     response = client.get("/trips/available/", {"date": value})
     assert response.status_code == 200
